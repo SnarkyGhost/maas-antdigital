@@ -1,0 +1,8 @@
+# Internal 2a+1 process docs & audit logs (not part of the public plugin)
+docs/
+# local artifacts
+node_modules/
+*.tgz
+*.log
+.DS_Store
+Thumbs.db
