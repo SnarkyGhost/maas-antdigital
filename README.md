@@ -33,12 +33,12 @@ npm 页面：`https://www.npmjs.com/package/maas-antdigital`
 **GitHub（同样可用，不打 npm 也能装）**：
 
 ```bash
-magpie plugin add github:SnarkyGhost/opencode-antdigital-maas-auth
+magpie plugin add github:SnarkyGhost/maas-antdigital
 ```
 
-- 仓库：`https://github.com/SnarkyGhost/opencode-antdigital-maas-auth`
-- Magpie 插件页分享链接：`https://usemagpie.ai/p/maas-antdigital`（GitHub 链接：`https://usemagpie.ai/p/github/SnarkyGhost/opencode-antdigital-maas-auth`）
-- 也可以 `git clone` 后从本地文件夹安装：`magpie plugin add ./opencode-antdigital-maas-auth`（或直接给绝对路径）。
+- 仓库：`https://github.com/SnarkyGhost/maas-antdigital`
+- Magpie 插件页分享链接：`https://usemagpie.ai/p/maas-antdigital`（GitHub 链接：`https://usemagpie.ai/p/github/SnarkyGhost/maas-antdigital`）
+- 也可以 `git clone` 后从本地文件夹安装：`magpie plugin add ./maas-antdigital`（或直接给绝对路径）。
 - 在 Magpie「插件」页搜索 `antdigital` / `maas-antdigital` 即可找到（keywords 含 `magpie`、`magpie-plugin`、`opencode`、`opencode-plugin`、`antdigital`）；在「插件 → 发现 → 非官方插件 · GitHub」里按 Star 排序，0 Star 时位置靠后，可用上面链接直接打开详情或滑到底部。
 
 安装后 Magpie 会加载插件入口 `opencode.mjs`（`package.json` 的 `main` 字段）。
