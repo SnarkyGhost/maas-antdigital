@@ -13,6 +13,9 @@ import {
   parseLinuxDesktopExec,
   parseMacDefaultBrowserId,
   parseWindowsDefaultBrowserCommand,
+  probeLinuxBinEngine,
+  probeMacAppEngine,
+  probeWindowsExeEngine,
   signInWithBrowser,
 } from '../browser-login.mjs'
 
@@ -130,6 +133,72 @@ test('AC-33c: detectDefaultBrowser 跨平台匹配 cdp / bidi / webkit / manual 
   assert.strictEqual(macBrave.engine, 'cdp')
   assert.strictEqual(macBrave.name, 'Brave Browser')
   assert.strictEqual(macBrave.executable, '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser')
+
+  // macOS: ego lite -> cdp
+  const macEgo = detectDefaultBrowser({
+    os: 'darwin',
+    home: '/tmp/fake-home',
+    exists: (p) => p.endsWith('.plist') || p === '/Applications/ego lite.app/Contents/MacOS/ego lite',
+    exec: () => JSON.stringify({ LSHandlers: [{ LSHandlerURLScheme: 'https', LSHandlerRoleAll: 'com.citrolabs.ego.lite' }] }),
+  })
+  assert.deepStrictEqual(macEgo, {
+    supported: true,
+    engine: 'cdp',
+    executable: '/Applications/ego lite.app/Contents/MacOS/ego lite',
+    name: 'ego lite',
+    id: 'com.citrolabs.ego.lite',
+  })
+
+  // macOS: unlisted third-party Chromium fork -> auto-probed as cdp
+  const macCustomChromium = detectDefaultBrowser({
+    os: 'darwin',
+    home: '/tmp/fake-home',
+    exists: (p) =>
+      p.endsWith('launchservices.secure.plist') ||
+      p === '/Applications/CustomFork.app/Contents/Info.plist' ||
+      p === '/Applications/CustomFork.app/Contents/MacOS/CustomFork' ||
+      p === '/Applications/CustomFork.app/Contents/Frameworks/Custom Framework.framework/Resources/chrome_100_percent.pak',
+    listDir: (dir) => (dir === '/Applications/CustomFork.app/Contents/Frameworks' ? ['Custom Framework.framework'] : []),
+    exec: (cmd, args) => {
+      if (cmd === 'mdfind') return '/Applications/CustomFork.app\n'
+      if (args.includes('/Applications/CustomFork.app/Contents/Info.plist')) {
+        return JSON.stringify({ CFBundleIdentifier: 'com.example.customfork', CFBundleExecutable: 'CustomFork', CFBundleDisplayName: 'CustomFork' })
+      }
+      return JSON.stringify({ LSHandlers: [{ LSHandlerURLScheme: 'https', LSHandlerRoleAll: 'com.example.customfork' }] })
+    },
+  })
+  assert.deepStrictEqual(macCustomChromium, {
+    supported: true,
+    engine: 'cdp',
+    executable: '/Applications/CustomFork.app/Contents/MacOS/CustomFork',
+    name: 'CustomFork',
+    id: 'com.example.customfork',
+  })
+
+  // Generic Windows & Linux probes for unlisted Chromium / Gecko browsers
+  assert.strictEqual(
+    probeMacAppEngine('/Applications/Floorp.app', {
+      exists: (p) => p === '/Applications/Floorp.app/Contents/MacOS/XUL',
+      listDir: () => [],
+    }),
+    'bidi',
+  )
+  assert.strictEqual(
+    probeWindowsExeEngine('C:\\Apps\\Ego\\ego.exe', { exists: (p) => p === 'C:\\Apps\\Ego\\chrome_elf.dll' }),
+    'cdp',
+  )
+  assert.strictEqual(
+    probeWindowsExeEngine('C:\\Apps\\Floorp\\floorp.exe', { exists: (p) => p === 'C:\\Apps\\Floorp\\xul.dll' }),
+    'bidi',
+  )
+  assert.strictEqual(
+    probeLinuxBinEngine('/opt/custom-browser/browser', { exists: (p) => p === '/opt/custom-browser/chrome_100_percent.pak' }),
+    'cdp',
+  )
+  assert.strictEqual(
+    probeLinuxBinEngine('/opt/floorp/floorp', { exists: (p) => p === '/opt/floorp/libxul.so' }),
+    'bidi',
+  )
 
   // macOS: Arc -> manual (绝不强开 Chrome)
   const macArc = detectDefaultBrowser({

@@ -13,8 +13,8 @@ OpenCode / Magpie 供应商插件：为 **AntDigital MaaS（蚂蚁数科 DTMaaS�
 
 - 登录一次（API Key + 控制台登录态）即可同时用于聊天模型推理与额度查询；支持 **系统默认浏览器登录（推荐）** 与 **手动粘贴 Cookie（备用）** 两种登录方式。
 - **智能默认浏览器适配（全内核自动读取 Cookie，零 Chrome 强依赖）**：
-  - **Chromium 系默认浏览器**（Edge / Chrome / Chromium / Brave / Vivaldi / Opera）：使用你的系统默认浏览器弹出临时隔离窗口，通过 CDP 自动读取 Cookie 并关闭窗口。
-  - **Firefox 系默认浏览器**（Firefox / Zen / LibreWolf / Waterfox）：使用你的系统默认浏览器弹出临时隔离窗口，通过 W3C WebDriver BiDi（`storage.getCookies`）自动读取 Cookie 并关闭窗口。
+  - **Chromium 系默认浏览器**（Edge / Chrome / Chromium / Brave / Vivaldi / Opera / **ego lite** 及其他任意 Chromium 衍生浏览器）：自动识别内核并使用你的系统默认浏览器弹出临时隔离窗口，通过 CDP 自动读取 Cookie 并关闭窗口。
+  - **Firefox 系默认浏览器**（Firefox / Zen / LibreWolf / Waterfox 及其他任意 Gecko 衍生浏览器）：使用你的系统默认浏览器弹出临时隔离窗口，通过 W3C WebDriver BiDi（`storage.getCookies`）自动读取 Cookie 并关闭窗口。
   - **macOS Safari / Safari Technology Preview / Orion**：通过 macOS 系统自带 `WKWebView`（与 Safari 同源 WebKit 内核、纯内存无痕会话）弹出原生登录窗口，通过 `WKHTTPCookieStore` 自动读取包含 `HttpOnly` 在内的控制台 Cookie 并自动关闭窗口；**不需要启动 Google Chrome，也不需要 `safaridriver --enable`**。
   - **其他不支持自动隔离捕获的浏览器**（如 Arc / Dia 等）：直接调用系统默认浏览器打开控制台并引导粘贴 Cookie，绝不强行切到 Google Chrome。
 - Magpie「额度」页显示 **Credits** 窗口（已用百分比、已用/总额、剩余、最早到期时间）与 **Balance** 窗口（按量付费余额）。
@@ -47,7 +47,7 @@ magpie plugin add github:xiyingruyi/magpie-maas-antdigital
 1. 到控制台 **API Key** 页面复制一把 API Key（推理用），记为 `<apiKey>`。
 2. 在 Magpie 界面登录 `Maas AntDigital`，或执行 `magpie plugin login maas-antdigital`，选择 **“API Key + 默认浏览器登录控制台（推荐）”**，按提示粘贴 `<apiKey>`。
 3. 插件会自动检测你当前系统的默认浏览器并匹配对应登录引擎：
-   - **默认浏览器为 Chromium 系（Edge / Chrome / Chromium / Brave / Vivaldi / Opera）**：使用你的系统默认浏览器打开临时隔离窗口前往 `https://maas.antdigital.com/console/apiKey`，登录后通过 CDP 自动读取 `antdigital.com` 域下 Cookie、校验 `tenantId` 与额度可用后自动关闭窗口并清理临时配置。
+   - **默认浏览器为 Chromium 系（Edge / Chrome / Chromium / Brave / Vivaldi / Opera / ego lite 及其他 Chromium 内核浏览器）**：使用你的系统默认浏览器打开临时隔离窗口前往 `https://maas.antdigital.com/console/apiKey`，登录后通过 CDP 自动读取 `antdigital.com` 域下 Cookie、校验 `tenantId` 与额度可用后自动关闭窗口并清理临时配置。
    - **默认浏览器为 Firefox 系（Firefox / Zen / LibreWolf / Waterfox，需 Firefox 124+ 内核）**：使用你的系统默认浏览器打开临时隔离窗口，登录后通过 W3C WebDriver BiDi 自动读取 Cookie、校验后自动关闭窗口并清理临时配置。
    - **默认浏览器为 macOS Safari / Safari Technology Preview / Orion**：弹出 macOS 原生 WebKit 无痕登录窗口（与 Safari 同源内核，纯内存会话，不启动 Chrome），登录后通过 `WKHTTPCookieStore` 自动读取 Cookie（含 `HttpOnly`）并自动关闭窗口。
    - **其他不支持自动隔离捕获的默认浏览器（如 Arc / Dia）**：直接调用你的系统默认浏览器打开 `https://maas.antdigital.com/console/apiKey`，在默认浏览器中登录并复制完整 `Cookie` 请求头粘贴到 Magpie 输入框完成校验。

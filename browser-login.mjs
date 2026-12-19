@@ -13,7 +13,7 @@
 // No password is read or stored; no daily browser profile is accessed; no machine-specific paths.
 
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir, platform, tmpdir } from 'node:os'
 import { basename, join, parse as parsePath, posix, win32 } from 'node:path'
@@ -44,6 +44,7 @@ const MAC_CDP_BROWSERS = {
   'com.vivaldi.vivaldi': { name: 'Vivaldi', app: 'Vivaldi.app', bin: 'Vivaldi' },
   'com.operasoftware.opera': { name: 'Opera', app: 'Opera.app', bin: 'Opera' },
   'com.operasoftware.operagx': { name: 'Opera GX', app: 'Opera GX.app', bin: 'Opera GX' },
+  'com.citrolabs.ego.lite': { name: 'ego lite', app: 'ego lite.app', bin: 'ego lite' },
 }
 
 // macOS bundle IDs supporting isolated Firefox WebDriver BiDi (-profile + --remote-debugging-port).
@@ -206,7 +207,93 @@ function findMacAppBinary(info, bundleId, { home, runExec, exists }) {
   return null
 }
 
-function detectMacDefaultBrowser({ home, runExec, exists }) {
+function findMacAppBundleById(bundleId, { home, runExec, exists, listDir }) {
+  try {
+    const found = String(runExec('mdfind', [`kMDItemCFBundleIdentifier == '${bundleId}'`]) || '')
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter((s) => s.endsWith('.app') && exists(posix.join(s, 'Contents', 'Info.plist')))
+    if (found.length > 0) return found[0]
+  } catch {
+    /* ignore mdfind errors */
+  }
+  const roots = ['/Applications', posix.join(home, 'Applications')]
+  for (const root of roots) {
+    let entries = []
+    try {
+      entries = listDir(root)
+    } catch {
+      continue
+    }
+    for (const entry of entries) {
+      if (!entry.endsWith('.app')) continue
+      const appPath = posix.join(root, entry)
+      const plistPath = posix.join(appPath, 'Contents', 'Info.plist')
+      if (!exists(plistPath)) continue
+      try {
+        const info = JSON.parse(runExec('plutil', ['-convert', 'json', '-o', '-', plistPath]))
+        if (String(info.CFBundleIdentifier || '').trim().toLowerCase() === bundleId) return appPath
+      } catch {
+        /* ignore unreadable Info.plist */
+      }
+    }
+  }
+  return null
+}
+
+/**
+ * Inspect an arbitrary macOS .app bundle to detect whether it is Chromium-based (CDP)
+ * or Gecko-based (WebDriver BiDi), so third-party forks (e.g. ego lite, Helium, Floorp)
+ * work automatically without needing a hard-coded allowlist.
+ */
+export function probeMacAppEngine(appPath, { exists = existsSync, listDir = readdirSync } = {}) {
+  const macosDir = posix.join(appPath, 'Contents', 'MacOS')
+  if (exists(posix.join(macosDir, 'XUL')) || exists(posix.join(macosDir, 'libxul.dylib'))) {
+    return 'bidi'
+  }
+  const frameworksDir = posix.join(appPath, 'Contents', 'Frameworks')
+  let frameworks = []
+  try {
+    frameworks = listDir(frameworksDir)
+  } catch {
+    frameworks = []
+  }
+  for (const fw of frameworks) {
+    if (!fw.endsWith('.framework')) continue
+    const fwPath = posix.join(frameworksDir, fw)
+    if (
+      exists(posix.join(fwPath, 'Resources', 'chrome_100_percent.pak')) ||
+      exists(posix.join(fwPath, 'Versions', 'Current', 'Resources', 'chrome_100_percent.pak'))
+    ) {
+      return 'cdp'
+    }
+  }
+  return null
+}
+
+export function probeWindowsExeEngine(exePath, { exists = existsSync } = {}) {
+  const dir = win32.dirname(exePath)
+  if (
+    exists(win32.join(dir, 'chrome_elf.dll')) ||
+    exists(win32.join(dir, 'chrome_100_percent.pak')) ||
+    exists(win32.join(dir, 'msedge_elf.dll'))
+  ) {
+    return 'cdp'
+  }
+  if (exists(win32.join(dir, 'xul.dll'))) {
+    return 'bidi'
+  }
+  return null
+}
+
+export function probeLinuxBinEngine(binPath, { exists = existsSync } = {}) {
+  const dir = posix.dirname(binPath)
+  if (exists(posix.join(dir, 'chrome_100_percent.pak'))) return 'cdp'
+  if (exists(posix.join(dir, 'libxul.so'))) return 'bidi'
+  return null
+}
+
+function detectMacDefaultBrowser({ home, runExec, exists, listDir }) {
   const plistPath = posix.join(
     home,
     'Library',
@@ -248,11 +335,33 @@ function detectMacDefaultBrowser({ home, runExec, exists }) {
   }
 
   const manualName = MAC_MANUAL_NAMES[bundleId]
+  if (manualName) {
+    return { supported: false, engine: 'manual', executable: null, name: manualName, id: bundleId }
+  }
+
+  // Generic engine probe for any unlisted Chromium/Gecko macOS browser.
+  const appPath = findMacAppBundleById(bundleId, { home, runExec, exists, listDir })
+  if (appPath) {
+    try {
+      const info = JSON.parse(runExec('plutil', ['-convert', 'json', '-o', '-', posix.join(appPath, 'Contents', 'Info.plist')]))
+      const binName = String(info.CFBundleExecutable || '').trim()
+      const displayName = String(info.CFBundleDisplayName || info.CFBundleName || bundleId).trim()
+      const binPath = binName ? posix.join(appPath, 'Contents', 'MacOS', binName) : ''
+      const probed = probeMacAppEngine(appPath, { exists, listDir })
+      if (probed && binPath && exists(binPath)) {
+        return { supported: true, engine: probed, executable: binPath, name: displayName, id: bundleId }
+      }
+      return { supported: false, engine: 'manual', executable: null, name: displayName, id: bundleId }
+    } catch {
+      /* ignore probe errors */
+    }
+  }
+
   return {
     supported: false,
     engine: 'manual',
     executable: null,
-    name: manualName || bundleId,
+    name: bundleId,
     id: bundleId,
   }
 }
@@ -296,6 +405,13 @@ function detectWindowsDefaultBrowser({ runExec, exists }) {
   const bidiName = WIN_BIDI_EXES[lowerBase]
   if (bidiName && exists(exe)) {
     return { supported: true, engine: 'bidi', executable: exe, name: bidiName, id: progId }
+  }
+
+  if (exists(exe)) {
+    const probed = probeWindowsExeEngine(exe, { exists })
+    if (probed) {
+      return { supported: true, engine: probed, executable: exe, name: friendlyExeName(exe), id: progId }
+    }
   }
 
   return {
@@ -357,11 +473,29 @@ function detectLinuxDefaultBrowser({ home, runExec, exists, readText }) {
   }
 
   const manual = LINUX_MANUAL_NAMES.find((d) => d.match.test(desktopId))
+  if (manual) {
+    return { supported: false, engine: 'manual', executable: null, name: manual.name, id: desktopId }
+  }
+
+  const genericBin = resolveLinuxDesktopBinary(desktopId, { bins: [] }, { home, exists, readText })
+  if (genericBin) {
+    const probed = probeLinuxBinEngine(genericBin, { exists })
+    if (probed) {
+      return {
+        supported: true,
+        engine: probed,
+        executable: genericBin,
+        name: desktopId.replace(/\.desktop$/i, ''),
+        id: desktopId,
+      }
+    }
+  }
+
   return {
     supported: false,
     engine: 'manual',
     executable: null,
-    name: manual ? manual.name : desktopId.replace(/\.desktop$/i, ''),
+    name: desktopId.replace(/\.desktop$/i, ''),
     id: desktopId,
   }
 }
@@ -374,6 +508,7 @@ export function detectDefaultBrowser({
   os = platform(),
   home = homedir(),
   exists = existsSync,
+  listDir = readdirSync,
   readText = (p) => readFileSync(p, 'utf8'),
   exec = (cmd, args) =>
     execFileSync(cmd, args, {
@@ -384,7 +519,7 @@ export function detectDefaultBrowser({
     }),
 } = {}) {
   try {
-    if (os === 'darwin') return detectMacDefaultBrowser({ home, runExec: exec, exists })
+    if (os === 'darwin') return detectMacDefaultBrowser({ home, runExec: exec, exists, listDir })
     if (os === 'win32') return detectWindowsDefaultBrowser({ runExec: exec, exists })
     return detectLinuxDefaultBrowser({ home, runExec: exec, exists, readText })
   } catch {
@@ -1026,6 +1161,21 @@ export async function openBrowserSession({
     if (typeof log === 'function') log('正在打开默认浏览器窗口… 请在窗口中登录 maas.antdigital.com 控制台。')
     const version = await waitDebugger(port, deadline, () => exited)
     cdp = await wsJsonRpcConnect(version.webSocketDebuggerUrl, deadline)
+    // Some Chromium forks (e.g. ego lite) open the CDP port on a fresh --user-data-dir
+    // without creating an initial page target for the CLI URL argument; open one via CDP.
+    try {
+      await sleep(500)
+      const targets = await cdp.send('Target.getTargets')
+      const pages = Array.isArray(targets && targets.targetInfos)
+        ? targets.targetInfos.filter((t) => t && t.type === 'page')
+        : []
+      const hasLoginTab = pages.some((t) => /antdigital\.com|alipay\.com/i.test(String(t.url || '')))
+      if (pages.length === 0 || (!hasLoginTab && pages.every((t) => !t.url || /^(about:blank|chrome:\/\/newtab)/i.test(t.url)))) {
+        await cdp.send('Target.createTarget', { url: LOGIN_PAGE_URL })
+      }
+    } catch {
+      /* ignore target check failures */
+    }
     return {
       child,
       cdp,
