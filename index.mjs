@@ -13,7 +13,7 @@ const CONSOLE_BASE = 'https://maas.antdigital.com'
 const MODELS_URL = CHAT_BASE + '/models?limit=100'
 const LOGIN_MODELS_URL = CHAT_BASE + '/models?limit=1'
 const USER_INFO_PATH = '/onexapi/common/spi/userInfo'
-const SOURCE = 'opencode-antdigital-maas-auth/' + pkg.version
+const SOURCE = 'maas-antdigital/' + pkg.version
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 const REFERER = CONSOLE_BASE + '/'

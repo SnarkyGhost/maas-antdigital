@@ -1,4 +1,4 @@
-# opencode-antdigital-maas-auth — Maas AntDigital（蚂蚁数科 MaaS）
+# maas-antdigital — Maas AntDigital（蚂蚁数科 MaaS）
 
 作者：SnarkyGhost
 
@@ -6,7 +6,7 @@ OpenCode / Magpie 供应商插件：为 **AntDigital MaaS（蚂蚁数科 DTMaaS�
 
 - provider id：`maas-antdigital`
 - 显示名：`Maas AntDigital`
-- 包名：`opencode-antdigital-maas-auth`（MIT，零依赖，无构建步骤）
+- 包名：`maas-antdigital`（MIT，零依赖，无构建步骤）
 - 图标：`maas.antdigital.com` 官方 favicon（AntGroup SVG，内嵌为 data URI；版权归蚂蚁数科所有）
 
 ## 功能
@@ -23,10 +23,12 @@ OpenCode / Magpie 供应商插件：为 **AntDigital MaaS（蚂蚁数科 DTMaaS�
 **npm（推荐）**：
 
 ```bash
-magpie plugin add opencode-antdigital-maas-auth
+magpie plugin add maas-antdigital
 ```
 
-npm 页面：`https://www.npmjs.com/package/opencode-antdigital-maas-auth`
+npm 页面：`https://www.npmjs.com/package/maas-antdigital`
+
+> 原 npm 包名 `opencode-antdigital-maas-auth` 已迁到 `maas-antdigital`（旧包已 deprecated）。
 
 **GitHub（同样可用，不打 npm 也能装）**：
 
@@ -35,9 +37,9 @@ magpie plugin add github:SnarkyGhost/opencode-antdigital-maas-auth
 ```
 
 - 仓库：`https://github.com/SnarkyGhost/opencode-antdigital-maas-auth`
-- Magpie 插件页分享链接：`https://usemagpie.ai/p/opencode-antdigital-maas-auth`（GitHub 链接：`https://usemagpie.ai/p/github/SnarkyGhost/opencode-antdigital-maas-auth`）
+- Magpie 插件页分享链接：`https://usemagpie.ai/p/maas-antdigital`（GitHub 链接：`https://usemagpie.ai/p/github/SnarkyGhost/opencode-antdigital-maas-auth`）
 - 也可以 `git clone` 后从本地文件夹安装：`magpie plugin add ./opencode-antdigital-maas-auth`（或直接给绝对路径）。
-- 在 Magpie「插件」页搜索 `antdigital` / `opencode-antdigital-maas-auth` 即可找到（keywords 含 `magpie`、`magpie-plugin`、`opencode`、`opencode-plugin`、`antdigital`）；在「插件 → 发现 → 非官方插件 · GitHub」里按 Star 排序，0 Star 时位置靠后，可用上面链接直接打开详情或滑到底部。
+- 在 Magpie「插件」页搜索 `antdigital` / `maas-antdigital` 即可找到（keywords 含 `magpie`、`magpie-plugin`、`opencode`、`opencode-plugin`、`antdigital`）；在「插件 → 发现 → 非官方插件 · GitHub」里按 Star 排序，0 Star 时位置靠后，可用上面链接直接打开详情或滑到底部。
 
 安装后 Magpie 会加载插件入口 `opencode.mjs`（`package.json` 的 `main` 字段）。
 

@@ -33,7 +33,7 @@ test('AC-29: 源码卫生（index.mjs / opencode.mjs）', () => {
 
 test('AC-30: package.json 元数据', () => {
   const pkg = JSON.parse(source('package.json'))
-  assert.strictEqual(pkg.name, 'opencode-antdigital-maas-auth')
+  assert.strictEqual(pkg.name, 'maas-antdigital')
   assert.match(pkg.version, /^\d+\.\d+\.\d+$/)
   assert.strictEqual(pkg.type, 'module')
   assert.strictEqual(pkg.main, './opencode.mjs')
@@ -63,7 +63,7 @@ test('AC-30: LICENSE 为标准 MIT 正文', () => {
 test('AC-30: README 锚点串、小节覆盖与占位符纪律', () => {
   const readme = source('README.md')
   // 锁定验收测试要求出现以下字面串（S2）
-  for (const s of ['maas.antdigital.com', 'Cookie', 'plugin-auth.json', 'maas-api-antdigital', 'opencode-antdigital-maas-auth']) {
+  for (const s of ['maas.antdigital.com', 'Cookie', 'plugin-auth.json', 'maas-api-antdigital', 'maas-antdigital']) {
     assert.ok(readme.includes(s), 'README 缺 ' + s)
   }
   // 不得出现真实凭据样式/手机号/本机路径
