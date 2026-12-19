@@ -3,7 +3,12 @@
 
 import pkg from './package.json' with { type: 'json' }
 import { ICON } from './icon.mjs'
-import { DEFAULT_LOGIN_TIMEOUT_MS as BROWSER_LOGIN_TIMEOUT_MS, signInWithBrowser } from './browser-login.mjs'
+import {
+  DEFAULT_LOGIN_TIMEOUT_MS as BROWSER_LOGIN_TIMEOUT_MS,
+  LOGIN_PAGE_URL,
+  detectDefaultBrowser,
+  signInWithBrowser,
+} from './browser-login.mjs'
 
 const ID = 'maas-antdigital'
 const DISPLAY_NAME = 'Maas AntDigital'
@@ -298,16 +303,53 @@ const loginMethod = {
   authorize,
 }
 
-const browserAuthorizeFlow = (inputs, signIn = signInWithBrowser) => {
+const browserAuthorizeFlow = (inputs, deps = {}) => {
   const apiKey = normalizeApiKey(inputs && typeof inputs === 'object' ? inputs.apiKey : '')
   if (!apiKey) return { type: 'failed', error: boundedError(MSG_MISSING_KEY, [apiKey]) }
+
+  const signIn = typeof deps === 'function' ? deps : deps.signIn || signInWithBrowser
+  const detectBrowser =
+    typeof deps === 'function'
+      ? detectDefaultBrowser
+      : typeof deps.detectBrowser === 'function'
+        ? deps.detectBrowser
+        : detectDefaultBrowser
+
+  let detected = null
+  try {
+    detected = detectBrowser()
+  } catch {
+    detected = null
+  }
+
+  // Non-Chromium default browser (e.g. Safari, Firefox, Arc) or unknown default:
+  // Never force-launch Google Chrome. Open the console directly in the OS default
+  // browser via Magpie's OAuth URL + code flow and let the user paste the Cookie.
+  if (!detected || !detected.supported || !detected.executable) {
+    const label = detected && detected.name ? detected.name : '系统默认浏览器'
+    const labelEn = detected && detected.name ? detected.name : 'your default browser'
+    return {
+      url: LOGIN_PAGE_URL,
+      method: 'code',
+      instructions:
+        `Opening ${LOGIN_PAGE_URL} in ${labelEn} (does not support automatic CDP cookie capture). Sign in there (or reuse an existing session), open DevTools → Network, copy the full Cookie request header from any console request, and paste it below.\n` +
+        `检测到系统默认浏览器为 ${label}（不支持自动读取 Cookie），已直接用你的默认浏览器打开蚂蚁数科控制台（${LOGIN_PAGE_URL}），不会强制启动 Google Chrome。请在默认浏览器中完成登录（已登录可直接复用），打开开发者工具 → 网络（Network），复制任意控制台请求的完整 Cookie 请求头并粘贴到下方输入框。`,
+      async callback(code) {
+        const res = await authorize({ apiKey, cookie: code })
+        if (res.type !== 'success') return res
+        return { type: 'success', key: res.key, access: res.key, apiKey: res.key, metadata: res.metadata }
+      },
+    }
+  }
+
+  const browserName = detected.name || 'default browser'
   return {
     url: '',
     opened: true,
     method: 'auto',
     instructions:
-      'A private Edge/Chrome window opens on the AntDigital console — sign in there (Alipay scan / password / SMS as prompted); the plugin reads only the maas.antdigital.com console Cookie, validates it against the console API, then closes the window. No password is read or stored. The window waits up to 5 minutes.\n' +
-      '将弹出一个专用 Edge/Chrome 窗口并打开蚂蚁数科控制台，请在里面完成登录（支付宝扫码/账号密码/短信均可）。插件只读取 maas.antdigital.com 的控制台 Cookie 并校验，成功后自动关闭窗口；不读取密码，最长等待 5 分钟。',
+      `A private ${browserName} window (your system default browser) opens on the AntDigital console — sign in there (Alipay scan / password / SMS as prompted); the plugin reads only the maas.antdigital.com console Cookie, validates it against the console API, then closes the window. No password is read or stored. The window waits up to 5 minutes.\n` +
+      `将使用你的系统默认浏览器（${browserName}）弹出独立窗口并打开蚂蚁数科控制台，请在里面完成登录（支付宝扫码/账号密码/短信均可）。插件只读取 maas.antdigital.com 的控制台 Cookie 并校验，成功后自动关闭窗口；不读取密码，最长等待 5 分钟。`,
     async callback(_code, ctx = {}) {
       const signal = ctx && ctx.signal
       const keyCheck = await fetchJson(
@@ -326,6 +368,7 @@ const browserAuthorizeFlow = (inputs, signIn = signInWithBrowser) => {
       }
       try {
         const res = await signIn({
+          browserPath: detected.executable,
           signal,
           timeoutMs: BROWSER_LOGIN_TIMEOUT_MS,
           validate: async (cookie) => {
@@ -366,10 +409,10 @@ const browserAuthorizeFlow = (inputs, signIn = signInWithBrowser) => {
   }
 }
 
-const makeBrowserMethod = (signIn = signInWithBrowser) => ({
+const makeBrowserMethod = (deps = {}) => ({
   type: 'oauth',
   id: 'browser',
-  label: 'API Key + 浏览器登录控制台（自动读取 Cookie，推荐）',
+  label: 'API Key + 默认浏览器登录控制台（推荐）',
   prompts: [
     {
       type: 'password',
@@ -379,7 +422,7 @@ const makeBrowserMethod = (signIn = signInWithBrowser) => ({
       validate: requiredValidator('API Key'),
     },
   ],
-  authorize: (inputs) => browserAuthorizeFlow(inputs, signIn),
+  authorize: (inputs) => browserAuthorizeFlow(inputs, deps),
 })
 
 const config = async (cfg) => {
@@ -718,6 +761,7 @@ export const AntdigitalAuthPlugin = async () => ({
   auth: {
     provider: ID,
     icon: ICON,
+    keysUrl: LOGIN_PAGE_URL,
     methods: [makeBrowserMethod(), loginMethod],
     loader,
     usage,

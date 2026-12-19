@@ -1,15 +1,18 @@
 {
   "name": "maas-antdigital",
-  "version": "0.2.4",
-  "description": "OpenCode / Magpie provider plugin for AntDigital MaaS (蚂蚁数科 MaaS): API key + browser console sign-in (auto cookie capture) or manual cookie, Token Plan credits, pay-as-you-go balance and the account's chat model list.",
-  "author": "SnarkyGhost",
+  "version": "0.3.0",
+  "description": "OpenCode / Magpie provider plugin for AntDigital MaaS (蚂蚁数科 MaaS): API key + default browser console sign-in (auto cookie capture for Chromium defaults, direct default-browser flow for Safari/Firefox) or manual cookie, Token Plan credits, pay-as-you-go balance and the account's chat model list.",
+  "author": "xiyingruyi",
+  "contributors": [
+    "SnarkyGhost (original author)"
+  ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/SnarkyGhost/maas-antdigital.git"
+    "url": "git+https://github.com/xiyingruyi/maas-antdigital.git"
   },
-  "homepage": "https://github.com/SnarkyGhost/maas-antdigital#readme",
+  "homepage": "https://github.com/xiyingruyi/maas-antdigital#readme",
   "bugs": {
-    "url": "https://github.com/SnarkyGhost/maas-antdigital/issues"
+    "url": "https://github.com/xiyingruyi/maas-antdigital/issues"
   },
   "type": "module",
   "main": "./opencode.mjs",
@@ -38,8 +41,8 @@
   "magpie": {
     "name": "Maas AntDigital",
     "summary": {
-      "en": "AntDigital MaaS (maas.antdigital.com): API key + browser console sign-in, Token Plan credits, pay-as-you-go balance and live chat models.",
-      "zh": "蚂蚁数科 AntDigital MaaS（maas.antdigital.com）：API Key + 浏览器登录控制台，Token Plan Credits、按量余额与自动获取的对话模型。"
+      "en": "AntDigital MaaS (maas.antdigital.com): API key + system default browser sign-in, Token Plan credits, pay-as-you-go balance and live chat models.",
+      "zh": "蚂蚁数科 AntDigital MaaS（maas.antdigital.com）：API Key + 系统默认浏览器登录控制台，Token Plan Credits、按量余额与自动获取的对话模型。"
     },
     "icon": "data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkFudEdyb3VwPC90aXRsZT48cGF0aCBkPSJNOS43OTcgNi4yODJhLjQ1MS40NTEgMCAwMS0uMzM2LS4zMTUgMS4wMTkgMS4wMTkgMCAwMTAtLjUwNWMuMTU2LS44Ni4zLTEuNzI1LjUwMS0yLjU3Ny4xNC0uNy40Mi0xLjM2Ny44MjMtMS45Ni4zMDUtLjQzMS43NS0uNzQ2IDEuMjYyLS44OS44NzctLjIxNyAxLjI0LjYyOS45MzcgMS4zNDgtLjI1OS41OTMtLjg3Ny45MTQtMS4zMzQgMS4zNDgtLjgzNS43OTUtMS4wOTYgMi4xNC0xLjMzNiAzLjIxMmEuNDI3LjQyNyAwIDAxLS4xODYuMjc3LjQzNy40MzcgMCAwMS0uMzMxLjA2MnoiIGZpbGw9InVybCgjbG9iZS1pY29ucy1hbnQtZ3JvdXAtMC1fUl8wXykiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDMpIj48L3BhdGg+PHBhdGggZD0iTTYuMzM0IDQuNjcyYy4zMy0uMTIxLjY4Mi4xNDYuOTQ2LjI5Ny4yNzguMTQ1LjU4Ny4yMTkuOTAxLjIxNC4yMzEuMDEuNDY2IDAgLjY4OC4wMTggNC4wOTguMTc2IDcuNDg0IDMuMjIgOC4wNSA3LjIzNy41NjUgNC4wMTYtMS44NTIgNy44NTktNS43NDUgOS4xMzQtMy44OTQgMS4yNzYtOC4xNTMtLjM4LTEwLjEyNi0zLjkzNUE4LjMzOSA4LjMzOSAwIDAxMy4xMzMgNy4wODFjLjM0OC0uMjc4LjcxNi0uNTMgMS4xMDItLjc1NWE4LjQwNCA4LjQwNCAwIDAwMS4zMTgtLjc5Yy4yOC0uMjQzLjQ1LS43NDIuNzgxLS44NjR6bTQuNDA2IDIuMTVjLTIuODQxLjAwMy00Ljg5OCAyLjUzMy00LjYyOCA1LjY0Mi4yNyAzLjEwOSAyLjc4MSA1LjY0MSA1LjYxMyA1LjY2NSAyLjgzMi4wMjQgNC45MzItMi41MTIgNC42NTgtNS42NDQtLjI3My0zLjEzMy0yLjgwMi01LjY2Ni01LjY0My01LjY2M3ptLjM1Ny41N2E0LjcwNyA0LjcwNyAwIDAxMy4zMDQgMS40NDYgNS43MDMgNS43MDMgMCAwMTEuNjQzIDMuNDkgNC44NDEgNC44NDEgMCAwMS0xLjE0MSAzLjcwNXYuMDE1YTMuOTIzIDMuOTIzIDAgMDEtMi44MDggMS4zMDMgNC42NjQgNC42NjQgMCAwMS0zLjM2Ny0xLjM4NyA1LjY3OCA1LjY3OCAwIDAxLTEuNzEtMy41MTggNC44MzIgNC44MzIgMCAwMTEuMTQtMy43NTMgMy45MjMgMy45MjMgMCAwMTIuODEzLTEuM2guMTI2eiIgZmlsbD0idXJsKCNsb2JlLWljb25zLWFudC1ncm91cC0xLV9SXzBfKSIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMykiPjwvcGF0aD48cGF0aCBkPSJNMi4zNDYgMi4wNTRhMS4yNiAxLjI2IDAgMDEuMzg0LS41OTQuODQyLjg0MiAwIDAxMS4xNjUuMTFjLjY5NC44Mi4xNjkgMi4wNzguMTQyIDMuMDIuMDEzLjgwNS4yMDggMS41OTcuNTcgMi4zMTguMDg0LjEzNC4xNDcuMjc5LjE4Ni40M2EuNTM5LjUzOSAwIDAxLS4zLjU3N2MtLjM0NS4xNy0uNTY4LS4xOS0uNzA5LS40NDYtLjMyNC0uNi0uNjE3LTEuMjE2LS44NzctMS44NDZhOC42OTggOC42OTggMCAwMS0uNjE4LTEuOTg3IDcuNTIzIDcuNTIzIDAgMDEtLjA1MS0uMzcgMy43MTcgMy43MTcgMCAwMS0uMDI0LS4zNCAyLjUwNiAyLjUwNiAwIDAxLjEzMi0uODcyeiIgZmlsbD0idXJsKCNsb2JlLWljb25zLWFudC1ncm91cC0yLV9SXzBfKSIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMykiPjwvcGF0aD48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImxvYmUtaWNvbnMtYW50LWdyb3VwLTAtX1JfMF8iIHgxPSIzMS4zNzMlIiB4Mj0iNjEuMzY1JSIgeTE9Ijk1LjU1MSUiIHkyPSItLjM0OCUiPjxzdG9wIG9mZnNldD0iMCUiIHN0b3AtY29sb3I9IiMwNkYiPjwvc3RvcD48c3RvcCBvZmZzZXQ9IjIwJSIgc3RvcC1jb2xvcj0iIzE2NzdGRiI+PC9zdG9wPjxzdG9wIG9mZnNldD0iMTAwJSIgc3RvcC1jb2xvcj0iIzA0QTZGRiI+PC9zdG9wPjwvbGluZWFyR3JhZGllbnQ+PGxpbmVhckdyYWRpZW50IGlkPSJsb2JlLWljb25zLWFudC1ncm91cC0xLV9SXzBfIiB4MT0iNC4zNjYlIiB4Mj0iOTQuMzU5JSIgeTE9IjY1Ljk4MiUiIHkyPSIzMi45MTglIj48c3RvcCBvZmZzZXQ9IjAlIiBzdG9wLWNvbG9yPSIjMDZGIj48L3N0b3A+PHN0b3Agb2Zmc2V0PSIyMCUiIHN0b3AtY29sb3I9IiMxNjc3RkYiPjwvc3RvcD48c3RvcCBvZmZzZXQ9IjEwMCUiIHN0b3AtY29sb3I9IiMwNEE2RkYiPjwvc3RvcD48L2xpbmVhckdyYWRpZW50PjxsaW5lYXJHcmFkaWVudCBpZD0ibG9iZS1pY29ucy1hbnQtZ3JvdXAtMi1fUl8wXyIgeDE9IjU2LjI1NSUiIHgyPSI0NS45ODYlIiB5MT0iOTkuMjU3JSIgeTI9IjEuMzg0JSI+PHN0b3Agb2Zmc2V0PSIwJSIgc3RvcC1jb2xvcj0iIzA2RiI+PC9zdG9wPjxzdG9wIG9mZnNldD0iMjAlIiBzdG9wLWNvbG9yPSIjMTY3N0ZGIj48L3N0b3A+PHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjMDRBNkZGIj48L3N0b3A+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PC9zdmc+Cg=="
   }
