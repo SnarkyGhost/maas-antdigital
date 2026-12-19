@@ -144,7 +144,13 @@ test('AC-06 authorize 成功路径与请求断言', async () => {
     ['/onexapi/common/spi/userInfo', () => J(200, { success: true, data: { tenantId: 't-1', nickName: 'Ada' } })],
   ], async (calls) => {
     const r = await hooks.auth.methods.find((m) => m.type === 'api').authorize({ apiKey: 'K', cookie: 'C=1' })
-    assert.deepStrictEqual(r, { type: 'success', key: 'K', metadata: { cookie: 'C=1', tenantId: 't-1', user: 'Ada' } })
+    assert.deepStrictEqual(r, {
+      type: 'success',
+      key: 'K',
+      accountId: 'Ada',
+      uid: 't-1',
+      metadata: { cookie: 'C=1', tenantId: 't-1', email: 'Ada', user: 'Ada' },
+    })
     assert.strictEqual(calls.length, 2)
     assert.strictEqual(calls[0].url, 'https://maas-api.antdigital.com/v1/models?limit=1')
     assert.strictEqual(calls[0].headers.get('authorization'), 'Bearer K')
@@ -213,21 +219,26 @@ test('AC-10 models 非鉴权失败被容忍', async () => {
   })
 })
 
-test('AC-11 成功结果不携带账号标识字段', async () => {
+test('AC-11 成功结果携带账号显示名与唯一 uid', async () => {
   await withFetch([
     ['/v1/models', () => J(200, { data: [{ id: 'm1' }] })],
     ['/onexapi/common/spi/userInfo', () => J(200, { success: true, data: { tenantId: 't-1', nickName: 'Ada' } })],
   ], async () => {
     const r = await hooks.auth.methods.find((m) => m.type === 'api').authorize({ apiKey: KEY, cookie: COOKIE })
-    for (const k of ['accountId', 'uid', 'email']) assert.ok(!(k in r), '顶层不应含 ' + k)
-    assert.deepStrictEqual(Object.keys(r.metadata).sort(), ['cookie', 'tenantId', 'user'])
+    assert.strictEqual(r.accountId, 'Ada')
+    assert.strictEqual(r.uid, 't-1')
+    assert.strictEqual(r.metadata.email, 'Ada')
+    assert.deepStrictEqual(Object.keys(r.metadata).sort(), ['cookie', 'email', 'tenantId', 'user'])
   })
   await withFetch([
     ['/v1/models', () => J(200, { data: [{ id: 'm1' }] })],
     ['/onexapi/common/spi/userInfo', () => J(200, { success: true, data: { tenantId: 't-2' } })],
   ], async () => {
     const r = await hooks.auth.methods.find((m) => m.type === 'api').authorize({ apiKey: KEY, cookie: COOKIE })
-    assert.deepStrictEqual(Object.keys(r.metadata).sort(), ['cookie', 'tenantId'])
+    assert.strictEqual(r.accountId, 't-2')
+    assert.strictEqual(r.uid, 't-2')
+    assert.strictEqual(r.metadata.email, 't-2')
+    assert.deepStrictEqual(Object.keys(r.metadata).sort(), ['cookie', 'email', 'tenantId'])
   })
 })
 

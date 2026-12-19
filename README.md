@@ -71,7 +71,7 @@ magpie quota
 
 ## 数据与隐私
 
-- 凭据只保存在本机 Magpie 的 `plugin-auth.json`（`~/.config/magpie/plugin-auth.json`，权限 600），由 Magpie 负责读写：`key` 字段存 API Key，`metadata` 保存 `cookie`、`tenantId` 及可选的掩码用户名。
+- 凭据只保存在本机 Magpie 的 `plugin-auth.json`（`~/.config/magpie/plugin-auth.json`，权限 600），由 Magpie 负责读写：`key` 字段存 API Key，`accountId` 与 `metadata.email` 保存脱敏后的账号显示名（让 Magpie 显示账号名而非 API Key），`uid` 保存 `tenantId`（同一账号重新登录时自动替换），`metadata` 保存 `cookie`、`tenantId` 及可选的掩码用户名。
 - 使用 Chromium / Firefox 默认浏览器自动捕获时，仅使用位于系统临时目录的一次性临时 profile，不会读取你日常浏览器的数据，也不读取账号密码；登录成功/失败/取消后都会关闭浏览器并尽力删除该临时 profile。
 - 使用 macOS Safari 默认浏览器时，通过系统自带 `WKWebView` 的纯内存无痕会话（`nonPersistentDataStore`）完成登录，不写临时文件、绝不读取日常 Safari Cookie 数据库或系统钥匙串。
 - **Cookie 只发往 `maas.antdigital.com`**（控制台站点接口）；`maas-api.antdigital.com` 的请求只携带 API Key，绝不携带 Cookie。

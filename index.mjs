@@ -117,6 +117,13 @@ const LABEL_KEYS = [
   'mobile',
   'phone',
   'phoneNumber',
+  'accountName',
+  'loginAccount',
+  'userAccount',
+  'alipayLogonId',
+  'logonId',
+  'tenantName',
+  'operatorName',
 ]
 
 const findLabelValue = (json, key) => {
@@ -168,6 +175,14 @@ const maskedUserLabel = (json) => {
     }
   }
   return ''
+}
+
+const accountDisplayName = (user, tenantId) => {
+  const label = text(user)
+  if (label) return label
+  const tid = text(tenantId)
+  if (!tid) return ''
+  return tid.length <= 12 ? tid : 'AntDigital-' + tid.slice(-6)
 }
 
 const requiredValidator = (what) => (value) => {
@@ -275,9 +290,10 @@ const authorize = async (inputs) => {
   const tenantId = findTenantId(info.body)
   if (!tenantId) return { type: 'failed', error: boundedError(MSG_NO_TENANT, [cookie, apiKey]) }
   const user = maskedUserLabel(info.body)
-  const metadata = { cookie, tenantId }
+  const accountId = accountDisplayName(user, tenantId)
+  const metadata = { cookie, tenantId, email: accountId }
   if (user) metadata.user = user
-  return { type: 'success', key: apiKey, metadata }
+  return { type: 'success', key: apiKey, accountId, uid: tenantId, metadata }
 }
 
 const loginMethod = {
@@ -337,7 +353,15 @@ const browserAuthorizeFlow = (inputs, deps = {}) => {
       async callback(code) {
         const res = await authorize({ apiKey, cookie: code })
         if (res.type !== 'success') return res
-        return { type: 'success', key: res.key, access: res.key, apiKey: res.key, metadata: res.metadata }
+        return {
+          type: 'success',
+          key: res.key,
+          access: res.key,
+          apiKey: res.key,
+          accountId: res.accountId,
+          uid: res.uid,
+          metadata: res.metadata,
+        }
       },
     }
   }
@@ -401,9 +425,11 @@ const browserAuthorizeFlow = (inputs, deps = {}) => {
         const meta = res.meta && typeof res.meta === 'object' ? res.meta : {}
         const tenantId = typeof meta.tenantId === 'string' ? meta.tenantId.trim() : ''
         if (!tenantId) return { type: 'failed', error: boundedError(MSG_NO_TENANT, [apiKey, res.cookie]) }
-        const metadata = { cookie: res.cookie, tenantId }
-        if (meta.user) metadata.user = String(meta.user)
-        return { type: 'success', key: apiKey, access: apiKey, apiKey, metadata }
+        const user = meta.user ? String(meta.user).trim() : ''
+        const accountId = accountDisplayName(user, tenantId)
+        const metadata = { cookie: res.cookie, tenantId, email: accountId }
+        if (user) metadata.user = user
+        return { type: 'success', key: apiKey, access: apiKey, apiKey, accountId, uid: tenantId, metadata }
       } catch (e) {
         const message =
           e && e.cancelled
@@ -726,7 +752,11 @@ const usage = async (getAuth) => {
     return { windows: [], error: boundedError(MSG_USAGE_NO_COOKIE, secrets), signIn: 'kept' }
   }
   let tenantId = typeof meta.tenantId === 'string' ? meta.tenantId.trim() : ''
-  let user = typeof meta.user === 'string' ? meta.user.trim() : ''
+  let user =
+    (typeof meta.user === 'string' && meta.user.trim()) ||
+    (typeof meta.email === 'string' && meta.email.trim()) ||
+    (auth && typeof auth.accountId === 'string' && auth.accountId.trim()) ||
+    ''
 
   if (!tenantId) {
     const info = await fetchJson(CONSOLE_BASE + USER_INFO_PATH, consoleHeaders(cookie), USAGE_TIMEOUT)
