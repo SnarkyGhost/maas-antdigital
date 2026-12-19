@@ -20,16 +20,24 @@ OpenCode / Magpie 供应商插件：为 **AntDigital MaaS（蚂蚁数科 DTMaaS�
 
 ## 安装
 
-在 Magpie 中从 GitHub 安装（已打上 `magpie-plugin` topic，会出现在「插件 → 发现 → 非官方插件 · GitHub」）：
+**npm（推荐）**：
+
+```bash
+magpie plugin add opencode-antdigital-maas-auth
+```
+
+npm 页面：`https://www.npmjs.com/package/opencode-antdigital-maas-auth`
+
+**GitHub（同样可用，不打 npm 也能装）**：
 
 ```bash
 magpie plugin add github:SnarkyGhost/opencode-antdigital-maas-auth
 ```
 
-- 分享链接：`https://usemagpie.ai/p/github/SnarkyGhost/opencode-antdigital-maas-auth`
 - 仓库：`https://github.com/SnarkyGhost/opencode-antdigital-maas-auth`
+- Magpie 插件页分享链接：`https://usemagpie.ai/p/opencode-antdigital-maas-auth`（GitHub 链接：`https://usemagpie.ai/p/github/SnarkyGhost/opencode-antdigital-maas-auth`）
 - 也可以 `git clone` 后从本地文件夹安装：`magpie plugin add ./opencode-antdigital-maas-auth`（或直接给绝对路径）。
-- 注：尚未发布到 npm，所以 `magpie plugin add opencode-antdigital-maas-auth`（按 npm 包名）暂不可用；Magpie 对未发布 npm 的 GitHub 仓库直接按仓库里的代码安装。
+- 在 Magpie「插件」页搜索 `antdigital` / `opencode-antdigital-maas-auth` 即可找到（keywords 含 `magpie`、`magpie-plugin`、`opencode`、`opencode-plugin`、`antdigital`）；在「插件 → 发现 → 非官方插件 · GitHub」里按 Star 排序，0 Star 时位置靠后，可用上面链接直接打开详情或滑到底部。
 
 安装后 Magpie 会加载插件入口 `opencode.mjs`（`package.json` 的 `main` 字段）。
 
