@@ -1,4 +1,4 @@
-// Browser-based console sign-in for Maas Antdigital.
+// Browser-based console sign-in for Maas-AntDigital.
 // Opens an isolated Chromium-family browser profile, lets the user sign in to
 // maas.antdigital.com, reads the console cookies over the DevTools protocol and
 // hands them back only after the caller validates them against the console API.
