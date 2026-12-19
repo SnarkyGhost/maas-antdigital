@@ -17,14 +17,14 @@ const hooks = await AntdigitalAuthPlugin({})
 test('AC-01: provider id 合规且与显示名一致', async () => {
   assert.strictEqual(_internal.ID, 'maas-antdigital')
   assert.match(_internal.ID, /^[a-z0-9-]+$/)
-  assert.strictEqual(_internal.DISPLAY_NAME, 'Maas-AntDigital')
+  assert.strictEqual(_internal.DISPLAY_NAME, 'Maas AntDigital')
   assert.strictEqual(hooks.provider.id, _internal.ID)
   assert.strictEqual(hooks.auth.provider, _internal.ID)
   const cfg = {}
   await hooks.config(cfg)
-  assert.strictEqual(cfg.provider[_internal.ID].name, 'Maas-AntDigital')
+  assert.strictEqual(cfg.provider[_internal.ID].name, 'Maas AntDigital')
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
-  assert.strictEqual(pkg.magpie.name, 'Maas-AntDigital')
+  assert.strictEqual(pkg.magpie.name, 'Maas AntDigital')
 })
 
 test('AC-02: index.mjs 只导出插件函数与 _internal；opencode.mjs 只导出插件函数', async () => {
@@ -52,7 +52,7 @@ test('AC-04: config 声明 provider 且不覆盖用户已有配置、不影响�
   const fresh = {}
   await hooks.config(fresh)
   assert.deepStrictEqual(fresh.provider['maas-antdigital'], {
-    name: 'Maas-AntDigital',
+    name: 'Maas AntDigital',
     npm: '@ai-sdk/openai-compatible',
     api: 'https://maas-api.antdigital.com/v1',
     models: {},
@@ -71,7 +71,7 @@ test('AC-04: config 声明 provider 且不覆盖用户已有配置、不影响�
   const withOtherOnly = { provider: { 'other-prov': { name: 'Other' } } }
   await hooks.config(withOtherOnly)
   assert.deepStrictEqual(withOtherOnly.provider['other-prov'], { name: 'Other' })
-  assert.strictEqual(withOtherOnly.provider['maas-antdigital'].name, 'Maas-AntDigital')
+  assert.strictEqual(withOtherOnly.provider['maas-antdigital'].name, 'Maas AntDigital')
 })
 
 test('AC-05: 登录方式（浏览器推荐 + 手动备用）、prompts 顺序与校验', () => {

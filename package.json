@@ -1,6 +1,6 @@
 {
   "name": "opencode-antdigital-maas-auth",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "OpenCode / Magpie provider plugin for AntDigital MaaS (蚂蚁数科 MaaS): API key + browser console sign-in (auto cookie capture) or manual cookie, Token Plan credits, pay-as-you-go balance and the account's chat model list.",
   "author": "SnarkyGhost",
   "repository": {
@@ -36,7 +36,7 @@
     "test": "node --test"
   },
   "magpie": {
-    "name": "Maas-AntDigital",
+    "name": "Maas AntDigital",
     "summary": {
       "en": "AntDigital MaaS (maas.antdigital.com): API key + browser console sign-in, Token Plan credits, pay-as-you-go balance and live chat models.",
       "zh": "蚂蚁数科 AntDigital MaaS（maas.antdigital.com）：API Key + 浏览器登录控制台，Token Plan Credits、按量余额与自动获取的对话模型。"

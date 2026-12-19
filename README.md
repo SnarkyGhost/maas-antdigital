@@ -1,11 +1,11 @@
-# opencode-antdigital-maas-auth — Maas-AntDigital（蚂蚁数科 MaaS）
+# opencode-antdigital-maas-auth — Maas AntDigital（蚂蚁数科 MaaS）
 
 作者：SnarkyGhost
 
 OpenCode / Magpie 供应商插件：为 **AntDigital MaaS（蚂蚁数科 DTMaaS）** 提供模型推理入口，并把 **Token Plan for Agent 的 Credits 额度** 与 **按量付费账户余额** 显示为 Magpie 额度卡片。
 
 - provider id：`maas-antdigital`
-- 显示名：`Maas-AntDigital`
+- 显示名：`Maas AntDigital`
 - 包名：`opencode-antdigital-maas-auth`（MIT，零依赖，无构建步骤）
 - 图标：`maas.antdigital.com` 官方 favicon（AntGroup SVG，内嵌为 data URI；版权归蚂蚁数科所有）
 
@@ -48,7 +48,7 @@ magpie plugin add github:SnarkyGhost/opencode-antdigital-maas-auth
 ### 方式 A（推荐）：API Key + 浏览器登录控制台（自动读取 Cookie）
 
 1. 到控制台 **API Key** 页面复制一把 API Key（推理用），记为 `<apiKey>`。
-2. 在 Magpie 界面登录 `Maas-AntDigital`，或执行 `magpie plugin login maas-antdigital`，选择 **“API Key + 浏览器登录控制台（自动读取 Cookie，推荐）”**，按提示粘贴 `<apiKey>`。
+2. 在 Magpie 界面登录 `Maas AntDigital`，或执行 `magpie plugin login maas-antdigital`，选择 **“API Key + 浏览器登录控制台（自动读取 Cookie，推荐）”**，按提示粘贴 `<apiKey>`。
 3. 插件会弹出一个**专用** Edge/Chrome 窗口，并打开 `https://maas.antdigital.com/console/apiKey`。请在窗口里正常登录（支付宝扫码 / 账号密码 / 短信均可）——插件不读取账号密码。
 4. 登录成功后，插件通过浏览器调试协议读取 `antdigital.com` 域下的 Cookie，调用控制台接口确认 `tenantId` 与额度可用，然后自动关闭窗口、清理临时浏览器配置，并把 `apiKey` + `cookie` + `tenantId` 保存到本机 Magpie 的登录记录（`plugin-auth.json`）。
 5. 登录后查看额度卡片：
@@ -121,7 +121,7 @@ magpie quota
 
 如果你之前在 Magpie 里手工加过自定义供应商 `maas-api-antdigital`，它与本插件的 provider id `maas-antdigital` 不同，可以并存，插件也不读取它的配置。迁移步骤：
 
-1. 安装本插件并用**同一把 API Key** + 新复制的控制台 Cookie 登录 `Maas-AntDigital`。
+1. 安装本插件并用**同一把 API Key** + 新复制的控制台 Cookie 登录 `Maas AntDigital`。
 2. 验证推理与额度：
 
 ```bash
