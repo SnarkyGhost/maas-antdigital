@@ -322,9 +322,9 @@ const browserAuthorizeFlow = (inputs, deps = {}) => {
     detected = null
   }
 
-  // Non-Chromium default browser (e.g. Safari, Firefox, Arc) or unknown default:
-  // Never force-launch Google Chrome. Open the console directly in the OS default
-  // browser via Magpie's OAuth URL + code flow and let the user paste the Cookie.
+  // Fallback only for browsers that cannot provide isolated automatic cookie capture
+  // (e.g. Arc/Dia or unknown non-Chromium/non-Firefox browsers on Linux/Windows).
+  // Never force-launch Google Chrome: open the console directly in the OS default browser.
   if (!detected || !detected.supported || !detected.executable) {
     const label = detected && detected.name ? detected.name : '系统默认浏览器'
     const labelEn = detected && detected.name ? detected.name : 'your default browser'
@@ -332,8 +332,8 @@ const browserAuthorizeFlow = (inputs, deps = {}) => {
       url: LOGIN_PAGE_URL,
       method: 'code',
       instructions:
-        `Opening ${LOGIN_PAGE_URL} in ${labelEn} (does not support automatic CDP cookie capture). Sign in there (or reuse an existing session), open DevTools → Network, copy the full Cookie request header from any console request, and paste it below.\n` +
-        `检测到系统默认浏览器为 ${label}（不支持自动读取 Cookie），已直接用你的默认浏览器打开蚂蚁数科控制台（${LOGIN_PAGE_URL}），不会强制启动 Google Chrome。请在默认浏览器中完成登录（已登录可直接复用），打开开发者工具 → 网络（Network），复制任意控制台请求的完整 Cookie 请求头并粘贴到下方输入框。`,
+        `Opening ${LOGIN_PAGE_URL} in ${labelEn} (does not support automatic isolated cookie capture). Sign in there (or reuse an existing session), open DevTools → Network, copy the full Cookie request header from any console request, and paste it below.\n` +
+        `检测到系统默认浏览器为 ${label}（不支持自动隔离读取 Cookie），已直接用你的默认浏览器打开蚂蚁数科控制台（${LOGIN_PAGE_URL}），不会强制启动 Google Chrome。请在默认浏览器中完成登录（已登录可直接复用），打开开发者工具 → 网络（Network），复制任意控制台请求的完整 Cookie 请求头并粘贴到下方输入框。`,
       async callback(code) {
         const res = await authorize({ apiKey, cookie: code })
         if (res.type !== 'success') return res
@@ -342,14 +342,23 @@ const browserAuthorizeFlow = (inputs, deps = {}) => {
     }
   }
 
+  const engine = detected.engine || 'cdp'
   const browserName = detected.name || 'default browser'
+  const instructions =
+    engine === 'webkit'
+      ? `A native macOS WebKit window (same engine as ${browserName}, non-persistent in-memory session) opens on the AntDigital console — sign in there (Alipay scan / password / SMS as prompted); the plugin reads only the maas.antdigital.com console Cookie, validates it against the console API, then closes the window. No password is read or stored, daily Safari data is untouched, and Google Chrome is not launched. The window waits up to 5 minutes.\n` +
+        `将打开 macOS 原生 WebKit 独立登录窗口（与你的默认浏览器 ${browserName} 同源内核，纯内存无痕会话，不会启动 Google Chrome）并加载蚂蚁数科控制台，请在里面完成登录（支付宝扫码/账号密码/短信均可）。插件只读取 maas.antdigital.com 的控制台 Cookie 并校验，成功后自动关闭窗口；不读取密码、不碰日常 Safari 数据，最长等待 5 分钟。`
+      : engine === 'bidi'
+        ? `A private ${browserName} window (your system default browser) opens on the AntDigital console — sign in there (Alipay scan / password / SMS as prompted); the plugin reads only the maas.antdigital.com console Cookie over WebDriver BiDi, validates it against the console API, then closes the window. No password is read or stored. The window waits up to 5 minutes.\n` +
+          `将使用你的系统默认浏览器（${browserName}）弹出独立窗口并打开蚂蚁数科控制台，请在里面完成登录（支付宝扫码/账号密码/短信均可）。插件通过 WebDriver BiDi 只读取 maas.antdigital.com 的控制台 Cookie 并校验，成功后自动关闭窗口；不读取密码，最长等待 5 分钟。`
+        : `A private ${browserName} window (your system default browser) opens on the AntDigital console — sign in there (Alipay scan / password / SMS as prompted); the plugin reads only the maas.antdigital.com console Cookie, validates it against the console API, then closes the window. No password is read or stored. The window waits up to 5 minutes.\n` +
+          `将使用你的系统默认浏览器（${browserName}）弹出独立窗口并打开蚂蚁数科控制台，请在里面完成登录（支付宝扫码/账号密码/短信均可）。插件只读取 maas.antdigital.com 的控制台 Cookie 并校验，成功后自动关闭窗口；不读取密码，最长等待 5 分钟。`
+
   return {
     url: '',
     opened: true,
     method: 'auto',
-    instructions:
-      `A private ${browserName} window (your system default browser) opens on the AntDigital console — sign in there (Alipay scan / password / SMS as prompted); the plugin reads only the maas.antdigital.com console Cookie, validates it against the console API, then closes the window. No password is read or stored. The window waits up to 5 minutes.\n` +
-      `将使用你的系统默认浏览器（${browserName}）弹出独立窗口并打开蚂蚁数科控制台，请在里面完成登录（支付宝扫码/账号密码/短信均可）。插件只读取 maas.antdigital.com 的控制台 Cookie 并校验，成功后自动关闭窗口；不读取密码，最长等待 5 分钟。`,
+    instructions,
     async callback(_code, ctx = {}) {
       const signal = ctx && ctx.signal
       const keyCheck = await fetchJson(
@@ -369,6 +378,7 @@ const browserAuthorizeFlow = (inputs, deps = {}) => {
       try {
         const res = await signIn({
           browserPath: detected.executable,
+          engine,
           signal,
           timeoutMs: BROWSER_LOGIN_TIMEOUT_MS,
           validate: async (cookie) => {

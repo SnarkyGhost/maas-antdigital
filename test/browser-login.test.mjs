@@ -1,4 +1,4 @@
-// 默认浏览器检测、登录流程与 Cookie 头的实现级测试（全部离线桩，不启动真实浏览器）。
+// 默认浏览器检测、三引擎（CDP / BiDi / WebKit）登录流程与 Cookie 头的实现级测试（全部离线桩，不启动真实浏览器）。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
@@ -6,12 +6,14 @@ import { _internal } from '../index.mjs'
 import {
   LOGIN_PAGE_URL,
   browserCandidates,
+  buildMacWebKitScript,
   cookieHeaderFrom,
   detectDefaultBrowser,
   findBrowser,
   parseLinuxDesktopExec,
   parseMacDefaultBrowserId,
   parseWindowsDefaultBrowserCommand,
+  signInWithBrowser,
 } from '../browser-login.mjs'
 
 test('AC-33: browserCandidates 返回跨平台候选且默认 Chromium 排首位，不硬编码用户路径', () => {
@@ -23,7 +25,12 @@ test('AC-33: browserCandidates 返回跨平台候选且默认 Chromium 排首位
   const prioritized = browserCandidates({
     os: 'darwin',
     home: '/tmp/fake-home',
-    defaultBrowser: { supported: true, executable: '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser', name: 'Brave Browser' },
+    defaultBrowser: {
+      supported: true,
+      engine: 'cdp',
+      executable: '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
+      name: 'Brave Browser',
+    },
   })
   assert.strictEqual(prioritized[0], '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser')
   assert.strictEqual(prioritized.filter((p) => p === prioritized[0]).length, 1, '不应重复')
@@ -66,17 +73,53 @@ test('AC-33b: parseLinuxDesktopExec 解析 .desktop Exec 字段', () => {
   assert.strictEqual(parseLinuxDesktopExec('Exec="/opt/custom browser/bin" --new-window %U'), '/opt/custom browser/bin')
 })
 
-test('AC-33c: detectDefaultBrowser 跨平台区分 Chromium 与非 Chromium 默认浏览器', () => {
-  // macOS: Safari -> supported: false
+test('AC-33c: detectDefaultBrowser 跨平台匹配 cdp / bidi / webkit / manual 引擎', () => {
+  // macOS: Safari -> webkit (osascript exists)
   const macSafari = detectDefaultBrowser({
+    os: 'darwin',
+    home: '/tmp/fake-home',
+    exists: (p) => p.endsWith('.plist') || p === '/usr/bin/osascript',
+    exec: () => JSON.stringify({ LSHandlers: [{ LSHandlerURLScheme: 'https', LSHandlerRoleAll: 'com.apple.safari' }] }),
+  })
+  assert.deepStrictEqual(macSafari, {
+    supported: true,
+    engine: 'webkit',
+    executable: '/usr/bin/osascript',
+    name: 'Safari',
+    id: 'com.apple.safari',
+  })
+
+  // macOS: Safari without osascript -> manual fallback
+  const macSafariNoOsa = detectDefaultBrowser({
     os: 'darwin',
     home: '/tmp/fake-home',
     exists: (p) => p.endsWith('.plist'),
     exec: () => JSON.stringify({ LSHandlers: [{ LSHandlerURLScheme: 'https', LSHandlerRoleAll: 'com.apple.safari' }] }),
   })
-  assert.deepStrictEqual(macSafari, { supported: false, executable: null, name: 'Safari', id: 'com.apple.safari' })
+  assert.deepStrictEqual(macSafariNoOsa, {
+    supported: false,
+    engine: 'manual',
+    executable: null,
+    name: 'Safari',
+    id: 'com.apple.safari',
+  })
 
-  // macOS: Brave -> supported: true + executable
+  // macOS: Firefox -> bidi
+  const macFirefox = detectDefaultBrowser({
+    os: 'darwin',
+    home: '/tmp/fake-home',
+    exists: (p) => p.endsWith('.plist') || p === '/Applications/Firefox.app/Contents/MacOS/firefox',
+    exec: () => JSON.stringify({ LSHandlers: [{ LSHandlerURLScheme: 'https', LSHandlerRoleAll: 'org.mozilla.firefox' }] }),
+  })
+  assert.deepStrictEqual(macFirefox, {
+    supported: true,
+    engine: 'bidi',
+    executable: '/Applications/Firefox.app/Contents/MacOS/firefox',
+    name: 'Firefox',
+    id: 'org.mozilla.firefox',
+  })
+
+  // macOS: Brave -> cdp
   const macBrave = detectDefaultBrowser({
     os: 'darwin',
     home: '/tmp/fake-home',
@@ -84,19 +127,26 @@ test('AC-33c: detectDefaultBrowser 跨平台区分 Chromium 与非 Chromium 默�
     exec: () => JSON.stringify({ LSHandlers: [{ LSHandlerURLScheme: 'https', LSHandlerRoleAll: 'com.brave.Browser' }] }),
   })
   assert.strictEqual(macBrave.supported, true)
+  assert.strictEqual(macBrave.engine, 'cdp')
   assert.strictEqual(macBrave.name, 'Brave Browser')
   assert.strictEqual(macBrave.executable, '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser')
 
-  // macOS: Arc -> supported: false (不强开 Chrome)
+  // macOS: Arc -> manual (绝不强开 Chrome)
   const macArc = detectDefaultBrowser({
     os: 'darwin',
     home: '/tmp/fake-home',
     exists: (p) => p.endsWith('.plist'),
     exec: () => JSON.stringify({ LSHandlers: [{ LSHandlerURLScheme: 'https', LSHandlerRoleAll: 'company.thebrowser.Browser' }] }),
   })
-  assert.deepStrictEqual(macArc, { supported: false, executable: null, name: 'Arc', id: 'company.thebrowser.browser' })
+  assert.deepStrictEqual(macArc, {
+    supported: false,
+    engine: 'manual',
+    executable: null,
+    name: 'Arc',
+    id: 'company.thebrowser.browser',
+  })
 
-  // Windows: Edge -> supported: true
+  // Windows: Edge -> cdp
   const winEdge = detectDefaultBrowser({
     os: 'win32',
     home: 'C:\\Users\\example',
@@ -107,10 +157,11 @@ test('AC-33c: detectDefaultBrowser 跨平台区分 Chromium 与非 Chromium 默�
     },
   })
   assert.strictEqual(winEdge.supported, true)
+  assert.strictEqual(winEdge.engine, 'cdp')
   assert.strictEqual(winEdge.name, 'Microsoft Edge')
   assert.strictEqual(winEdge.executable, 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe')
 
-  // Windows: Firefox -> supported: false
+  // Windows: Firefox -> bidi
   const winFf = detectDefaultBrowser({
     os: 'win32',
     home: 'C:\\Users\\example',
@@ -120,18 +171,28 @@ test('AC-33c: detectDefaultBrowser 跨平台区分 Chromium 与非 Chromium 默�
       return '    (Default)    REG_SZ    "C:\\Program Files\\Mozilla Firefox\\firefox.exe" -osint -url "%1"\n'
     },
   })
-  assert.strictEqual(winFf.supported, false)
-  assert.strictEqual(winFf.name, 'Firefox')
-  assert.strictEqual(winFf.executable, null)
+  assert.deepStrictEqual(winFf, {
+    supported: true,
+    engine: 'bidi',
+    executable: 'C:\\Program Files\\Mozilla Firefox\\firefox.exe',
+    name: 'Firefox',
+    id: 'FirefoxURL-123',
+  })
 
-  // Linux: Firefox -> supported: false; Edge -> supported: true
+  // Linux: Firefox -> bidi; Edge -> cdp; Epiphany -> manual
   const linuxFf = detectDefaultBrowser({
     os: 'linux',
     home: '/tmp/fake-home',
-    exists: () => false,
+    exists: (p) => p === '/usr/bin/firefox',
     exec: () => 'firefox.desktop\n',
   })
-  assert.deepStrictEqual(linuxFf, { supported: false, executable: null, name: 'Firefox', id: 'firefox.desktop' })
+  assert.deepStrictEqual(linuxFf, {
+    supported: true,
+    engine: 'bidi',
+    executable: '/usr/bin/firefox',
+    name: 'Firefox',
+    id: 'firefox.desktop',
+  })
 
   const linuxEdge = detectDefaultBrowser({
     os: 'linux',
@@ -141,51 +202,109 @@ test('AC-33c: detectDefaultBrowser 跨平台区分 Chromium 与非 Chromium 默�
   })
   assert.deepStrictEqual(linuxEdge, {
     supported: true,
+    engine: 'cdp',
     executable: '/usr/bin/microsoft-edge',
     name: 'Microsoft Edge',
     id: 'microsoft-edge.desktop',
   })
+
+  const linuxWeb = detectDefaultBrowser({
+    os: 'linux',
+    home: '/tmp/fake-home',
+    exists: () => false,
+    exec: () => 'org.gnome.Epiphany.desktop\n',
+  })
+  assert.deepStrictEqual(linuxWeb, {
+    supported: false,
+    engine: 'manual',
+    executable: null,
+    name: 'GNOME Web',
+    id: 'org.gnome.Epiphany.desktop',
+  })
 })
 
-test('AC-33c: findBrowser 当默认浏览器不支持 CDP 时直接拒绝，绝不偷偷回退 Google Chrome', () => {
+test('AC-33c: findBrowser 当默认浏览器不支持自动捕获时直接拒绝，绝不偷偷回退 Google Chrome', () => {
   assert.throws(
     () =>
       findBrowser({
-        defaultBrowser: { supported: false, executable: null, name: 'Safari', id: 'com.apple.safari' },
+        defaultBrowser: { supported: false, engine: 'manual', executable: null, name: 'Arc', id: 'company.thebrowser.browser' },
         exists: () => true,
       }),
-    /Safari/,
+    /Arc/,
   )
   assert.strictEqual(
     findBrowser({
-      defaultBrowser: { supported: true, executable: '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', name: 'Microsoft Edge' },
+      defaultBrowser: {
+        supported: true,
+        engine: 'cdp',
+        executable: '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+        name: 'Microsoft Edge',
+      },
       exists: (p) => p === '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
     }),
     '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
   )
 })
 
-test('AC-33: cookieHeaderFrom 只保留 antdigital.com、剔除过期、按名称取最具体域', () => {
+test('AC-33: cookieHeaderFrom 兼容 CDP / BiDi BytesValue / WebKit 格式并只保留 antdigital.com', () => {
   const nowSec = Math.floor(Date.now() / 1000)
   const header = cookieHeaderFrom([
     { name: 'authorization', value: 'hmac%20x', domain: '.antdigital.com', path: '/', expires: nowSec + 3600 },
-    { name: 'ALIPAYJSESSIONID', value: 'sess', domain: 'maas.antdigital.com', path: '/', expires: -1 },
+    { name: 'ALIPAYJSESSIONID', value: { type: 'string', value: 'bidi-sess' }, domain: 'maas.antdigital.com', path: '/', expiry: nowSec + 3600 },
     { name: 'receive-cookie-deprecation', value: '1', domain: '.antdigital.com', path: '/' },
     { name: 'spanner', value: 'other-site', domain: '.alipay.com', path: '/' },
-    { name: 'old', value: '1', domain: '.antdigital.com', path: '/', expires: 1 },
+    { name: 'old-cdp', value: '1', domain: '.antdigital.com', path: '/', expires: 1 },
+    { name: 'old-bidi', value: { type: 'string', value: '1' }, domain: '.antdigital.com', path: '/', expiry: 1 },
     { name: 'dup', value: 'parent', domain: '.antdigital.com', path: '/' },
-    { name: 'dup', value: 'host', domain: 'maas.antdigital.com', path: '/' },
+    { name: 'dup', value: { type: 'string', value: 'host' }, domain: 'maas.antdigital.com', path: '/' },
   ])
   assert.ok(header.includes('authorization=hmac%20x'))
-  assert.ok(header.includes('ALIPAYJSESSIONID=sess'))
+  assert.ok(header.includes('ALIPAYJSESSIONID=bidi-sess'))
   assert.ok(header.includes('receive-cookie-deprecation=1'))
   assert.ok(header.includes('dup=host'), '同名的 host-only cookie 应优先于父域 cookie')
   assert.ok(!header.includes('dup=parent'))
-  assert.ok(!header.includes('spanner') && !header.includes('old=1'))
+  assert.ok(!header.includes('spanner') && !header.includes('old-cdp') && !header.includes('old-bidi'))
   assert.ok(header.split('; ').every((part) => part.includes('=')))
 })
 
-test('AC-33: 默认浏览器为 Chromium 系时走 method=auto 并显式传入默认浏览器路径', async () => {
+test('AC-33e: buildMacWebKitScript 使用纯内存无痕会话并支持关闭/弹窗/过滤', () => {
+  const script = buildMacWebKitScript()
+  assert.ok(script.includes('nonPersistentDataStore'))
+  assert.ok(script.includes('httpCookieStore.getAllCookies'))
+  assert.ok(script.includes('windowWillClose:'))
+  assert.ok(script.includes('createWebViewWithConfiguration'))
+  assert.ok(script.includes('antdigital.com'))
+})
+
+test('AC-33e: signInWithBrowser 透传 engine 并通过 session.getCookies 完成校验和关闭', async () => {
+  let closed = false
+  let receivedEngine = null
+  const result = await signInWithBrowser({
+    engine: 'webkit',
+    browserPath: '/usr/bin/osascript',
+    openSession: async ({ engine }) => {
+      receivedEngine = engine
+      return {
+        getCookies: async () => [
+          { name: 'authorization', value: 'hmac%20wk', domain: '.antdigital.com', path: '/', expires: -1 },
+          { name: 'ALIPAYJSESSIONID', value: 'S-WK', domain: 'maas.antdigital.com', path: '/', expires: -1 },
+        ],
+        close: async () => {
+          closed = true
+        },
+        isClosed: () => false,
+      }
+    },
+    validate: async (header) => ({ ok: header.includes('hmac%20wk'), meta: { tenantId: 't-wk' } }),
+  })
+  assert.strictEqual(receivedEngine, 'webkit')
+  assert.strictEqual(closed, true)
+  assert.strictEqual(result.ok, true)
+  assert.strictEqual(result.meta.tenantId, 't-wk')
+  assert.ok(result.cookie.includes('ALIPAYJSESSIONID=S-WK'))
+})
+
+test('AC-33: 默认浏览器为 Chromium 系时走 method=auto (engine=cdp) 并显式传入默认浏览器路径', async () => {
   const originalFetch = globalThis.fetch
   const calls = []
   globalThis.fetch = async (url) => {
@@ -199,9 +318,9 @@ test('AC-33: 默认浏览器为 Chromium 系时走 method=auto 并显式传入�
     throw new Error('unexpected fetch ' + u)
   }
   try {
-    let seenBrowserPath = null
-    const fakeSignIn = async ({ browserPath, validate, timeoutMs }) => {
-      seenBrowserPath = browserPath
+    let seen = null
+    const fakeSignIn = async ({ browserPath, engine, validate, timeoutMs }) => {
+      seen = { browserPath, engine }
       assert.ok(typeof validate === 'function')
       assert.ok(timeoutMs > 0)
       const verdict = await validate('authorization=hmac%20demo; ALIPAYJSESSIONID=S')
@@ -211,6 +330,7 @@ test('AC-33: 默认浏览器为 Chromium 系时走 method=auto 并显式传入�
       signIn: fakeSignIn,
       detectBrowser: () => ({
         supported: true,
+        engine: 'cdp',
         executable: '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
         name: 'Brave Browser',
         id: 'com.brave.browser',
@@ -222,7 +342,10 @@ test('AC-33: 默认浏览器为 Chromium 系时走 method=auto 并显式传入�
     assert.strictEqual(flow.url, '')
     assert.ok(flow.instructions.includes('Brave Browser'))
     const r = await flow.callback('', {})
-    assert.strictEqual(seenBrowserPath, '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser')
+    assert.deepStrictEqual(seen, {
+      browserPath: '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
+      engine: 'cdp',
+    })
     assert.strictEqual(r.type, 'success')
     assert.strictEqual(r.key, 'K')
     assert.strictEqual(r.access, 'K')
@@ -236,48 +359,129 @@ test('AC-33: 默认浏览器为 Chromium 系时走 method=auto 并显式传入�
   }
 })
 
-test('AC-33d: 默认浏览器为 Safari（非 Chromium）时走 method=code 打开默认浏览器且绝不启动 Chrome', async () => {
+test('AC-33f: 默认浏览器为 macOS Safari 时走 method=auto (engine=webkit) 自动读取 Cookie，绝不启动 Chrome', async () => {
   const originalFetch = globalThis.fetch
   globalThis.fetch = async (url) => {
     const u = String(url)
     if (u.includes('/v1/models?limit=1')) return new Response(JSON.stringify({ data: [{ id: 'm1' }] }), { status: 200 })
     if (u.includes('/onexapi/common/spi/userInfo'))
       return new Response(JSON.stringify({ success: true, data: { tenantId: 't-safari', nickName: 'Ada' } }), { status: 200 })
+    if (u.includes('/credit/plan/overview'))
+      return new Response(JSON.stringify({ success: true, data: { totalRemainingCredit: 500, totalCredit: 1000 } }), { status: 200 })
     throw new Error('unexpected fetch ' + u)
   }
   try {
-    let cdpLaunched = false
+    let seen = null
     const method = _internal.makeBrowserMethod({
-      signIn: async () => {
-        cdpLaunched = true
-        return { ok: true, cookie: 'x', meta: {} }
+      signIn: async ({ browserPath, engine, validate }) => {
+        seen = { browserPath, engine }
+        const verdict = await validate('authorization=hmac%20wk; ALIPAYJSESSIONID=SWK')
+        return { ok: true, cookie: 'authorization=hmac%20wk; ALIPAYJSESSIONID=SWK', meta: verdict.meta }
       },
       detectBrowser: () => ({
-        supported: false,
-        executable: null,
+        supported: true,
+        engine: 'webkit',
+        executable: '/usr/bin/osascript',
         name: 'Safari',
         id: 'com.apple.safari',
       }),
     })
     const flow = method.authorize({ apiKey: 'K-SAFARI' })
+    assert.strictEqual(flow.method, 'auto')
+    assert.strictEqual(flow.opened, true)
+    assert.ok(flow.instructions.includes('WebKit'))
+    assert.ok(flow.instructions.includes('Safari'))
+    const r = await flow.callback('', {})
+    assert.deepStrictEqual(seen, { browserPath: '/usr/bin/osascript', engine: 'webkit' })
+    assert.strictEqual(r.type, 'success')
+    assert.strictEqual(r.metadata.tenantId, 't-safari')
+    assert.strictEqual(r.metadata.user, 'Ada')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('AC-33f: 默认浏览器为 Firefox 时走 method=auto (engine=bidi) 自动读取 Cookie', async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async (url) => {
+    const u = String(url)
+    if (u.includes('/v1/models?limit=1')) return new Response(JSON.stringify({ data: [{ id: 'm1' }] }), { status: 200 })
+    if (u.includes('/onexapi/common/spi/userInfo'))
+      return new Response(JSON.stringify({ success: true, data: { tenantId: 't-ff', nickName: 'Fox' } }), { status: 200 })
+    if (u.includes('/credit/plan/overview'))
+      return new Response(JSON.stringify({ success: true, data: { totalRemainingCredit: 500, totalCredit: 1000 } }), { status: 200 })
+    throw new Error('unexpected fetch ' + u)
+  }
+  try {
+    let seen = null
+    const method = _internal.makeBrowserMethod({
+      signIn: async ({ browserPath, engine, validate }) => {
+        seen = { browserPath, engine }
+        const verdict = await validate('authorization=hmac%20ff; ALIPAYJSESSIONID=SFF')
+        return { ok: true, cookie: 'authorization=hmac%20ff; ALIPAYJSESSIONID=SFF', meta: verdict.meta }
+      },
+      detectBrowser: () => ({
+        supported: true,
+        engine: 'bidi',
+        executable: '/Applications/Firefox.app/Contents/MacOS/firefox',
+        name: 'Firefox',
+        id: 'org.mozilla.firefox',
+      }),
+    })
+    const flow = method.authorize({ apiKey: 'K-FF' })
+    assert.strictEqual(flow.method, 'auto')
+    assert.ok(flow.instructions.includes('WebDriver BiDi'))
+    const r = await flow.callback('', {})
+    assert.deepStrictEqual(seen, { browserPath: '/Applications/Firefox.app/Contents/MacOS/firefox', engine: 'bidi' })
+    assert.strictEqual(r.type, 'success')
+    assert.strictEqual(r.metadata.tenantId, 't-ff')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('AC-33d: 默认浏览器不支持自动捕获（如 Arc）时降级为 method=code 打开默认浏览器且绝不启动 Chrome', async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async (url) => {
+    const u = String(url)
+    if (u.includes('/v1/models?limit=1')) return new Response(JSON.stringify({ data: [{ id: 'm1' }] }), { status: 200 })
+    if (u.includes('/onexapi/common/spi/userInfo'))
+      return new Response(JSON.stringify({ success: true, data: { tenantId: 't-arc', nickName: 'Ada' } }), { status: 200 })
+    throw new Error('unexpected fetch ' + u)
+  }
+  try {
+    let launched = false
+    const method = _internal.makeBrowserMethod({
+      signIn: async () => {
+        launched = true
+        return { ok: true, cookie: 'x', meta: {} }
+      },
+      detectBrowser: () => ({
+        supported: false,
+        engine: 'manual',
+        executable: null,
+        name: 'Arc',
+        id: 'company.thebrowser.browser',
+      }),
+    })
+    const flow = method.authorize({ apiKey: 'K-ARC' })
     assert.strictEqual(flow.method, 'code')
     assert.strictEqual(flow.url, LOGIN_PAGE_URL)
-    assert.ok(flow.instructions.includes('Safari'))
+    assert.ok(flow.instructions.includes('Arc'))
     assert.ok(flow.instructions.includes('maas.antdigital.com'))
 
     const r = await flow.callback('Cookie: authorization=hmac%20demo; ALIPAYJSESSIONID=S')
-    assert.strictEqual(cdpLaunched, false, '非 Chromium 默认浏览器绝不应启动 CDP 浏览器')
+    assert.strictEqual(launched, false, '不支持自动捕获的默认浏览器绝不应启动 Chrome')
     assert.strictEqual(r.type, 'success')
-    assert.strictEqual(r.key, 'K-SAFARI')
-    assert.strictEqual(r.access, 'K-SAFARI')
+    assert.strictEqual(r.key, 'K-ARC')
+    assert.strictEqual(r.access, 'K-ARC')
     assert.strictEqual(r.metadata.cookie, 'authorization=hmac%20demo; ALIPAYJSESSIONID=S')
-    assert.strictEqual(r.metadata.tenantId, 't-safari')
+    assert.strictEqual(r.metadata.tenantId, 't-arc')
     assert.strictEqual(r.metadata.user, 'Ada')
 
-    // 空 cookie 粘贴返回 failed 且不回显 apiKey
     const bad = await flow.callback('   ')
     assert.strictEqual(bad.type, 'failed')
-    assert.ok(!bad.error.includes('K-SAFARI'))
+    assert.ok(!bad.error.includes('K-ARC'))
   } finally {
     globalThis.fetch = originalFetch
   }
@@ -295,6 +499,7 @@ test('AC-33: oauth 浏览器登录→API Key 401 直接失败且不启动浏览�
       },
       detectBrowser: () => ({
         supported: true,
+        engine: 'cdp',
         executable: '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
         name: 'Microsoft Edge',
         id: 'com.microsoft.edgemac',
@@ -324,9 +529,10 @@ test('AC-33: oauth 浏览器登录取消→返回 failed 且提示手动备用�
       },
       detectBrowser: () => ({
         supported: true,
-        executable: '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
-        name: 'Microsoft Edge',
-        id: 'com.microsoft.edgemac',
+        engine: 'webkit',
+        executable: '/usr/bin/osascript',
+        name: 'Safari',
+        id: 'com.apple.safari',
       }),
     }).authorize({ apiKey: 'KEY-SECRET-XYZ' })
     const r = await flow.callback('', {})
