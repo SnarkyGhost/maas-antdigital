@@ -52,7 +52,7 @@ test('AC-30: package.json 元数据', () => {
   assert.strictEqual(pkg.magpie && pkg.magpie.name, 'Maas AntDigital')
   assert.strictEqual(pkg.author, 'xiyingruyi')
   assert.ok(Array.isArray(pkg.contributors) && pkg.contributors.some((c) => /SnarkyGhost/.test(c)))
-  assert.strictEqual(pkg.repository && pkg.repository.url, 'git+https://github.com/xiyingruyi/maas-antdigital.git')
+  assert.strictEqual(pkg.repository && pkg.repository.url, 'git+https://github.com/xiyingruyi/magpie-maas-antdigital.git')
   assert.ok(typeof pkg.description === 'string' && pkg.description.length > 0)
   assert.ok(!('./src' in pkg) && !pkg.bin, '不应有构建产物/二进制入口')
 })

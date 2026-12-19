@@ -28,11 +28,11 @@ OpenCode / Magpie 供应商插件：为 **AntDigital MaaS（蚂蚁数科 DTMaaS�
 **GitHub 安装（推荐）**：
 
 ```bash
-magpie plugin add github:xiyingruyi/maas-antdigital
+magpie plugin add github:xiyingruyi/magpie-maas-antdigital
 ```
 
-- 仓库：`https://github.com/xiyingruyi/maas-antdigital`
-- Magpie 插件页分享链接：`https://usemagpie.ai/p/github/xiyingruyi/maas-antdigital`
+- 仓库：`https://github.com/xiyingruyi/magpie-maas-antdigital`
+- Magpie 插件页分享链接：`https://usemagpie.ai/p/github/xiyingruyi/magpie-maas-antdigital`
 - 也可以 `git clone` 后从本地文件夹安装：`magpie plugin add ./maas-antdigital`（或直接给绝对路径）。
 - 仓库带有 `magpie-plugin` topic，可在 Magpie「插件 → 发现 → 非官方插件 · GitHub」中搜索或通过上方链接直接打开详情。
 

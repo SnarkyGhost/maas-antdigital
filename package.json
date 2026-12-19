@@ -8,11 +8,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/xiyingruyi/maas-antdigital.git"
+    "url": "git+https://github.com/xiyingruyi/magpie-maas-antdigital.git"
   },
-  "homepage": "https://github.com/xiyingruyi/maas-antdigital#readme",
+  "homepage": "https://github.com/xiyingruyi/magpie-maas-antdigital#readme",
   "bugs": {
-    "url": "https://github.com/xiyingruyi/maas-antdigital/issues"
+    "url": "https://github.com/xiyingruyi/magpie-maas-antdigital/issues"
   },
   "type": "module",
   "main": "./opencode.mjs",
