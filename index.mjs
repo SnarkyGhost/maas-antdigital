@@ -736,7 +736,7 @@ const consoleHeaders = (cookie) => ({
   'user-agent': BROWSER_UA,
 })
 
-const usage = async (getAuth) => {
+const makeUsage = (authClient) => async (getAuth) => {
   let auth = null
   try {
     auth = typeof getAuth === 'function' ? await getAuth() : null
@@ -752,6 +752,8 @@ const usage = async (getAuth) => {
     return { windows: [], error: boundedError(MSG_USAGE_NO_COOKIE, secrets), signIn: 'kept' }
   }
   let tenantId = typeof meta.tenantId === 'string' ? meta.tenantId.trim() : ''
+  const hasAccountId = Boolean(auth && typeof auth.accountId === 'string' && auth.accountId.trim())
+  const hasMetaEmail = Boolean(typeof meta.email === 'string' && meta.email.trim())
   let user =
     (typeof meta.user === 'string' && meta.user.trim()) ||
     (typeof meta.email === 'string' && meta.email.trim()) ||
@@ -791,12 +793,31 @@ const usage = async (getAuth) => {
     fetchJson(base + '/credit/plan/packages', consoleHeaders(cookie), USAGE_TIMEOUT),
     fetchJson(base + '/balance', consoleHeaders(cookie), USAGE_TIMEOUT),
   ])
+  const accountId = accountDisplayName(user, tenantId)
+  if (accountId && (!hasAccountId || !hasMetaEmail) && auth && authClient && typeof authClient.set === 'function') {
+    const nextAuth = {
+      ...auth,
+      accountId,
+      uid: tenantId,
+      metadata: {
+        ...meta,
+        tenantId,
+        email: accountId,
+        ...(user ? { user } : {}),
+      },
+    }
+    try {
+      await authClient.set({ path: { id: ID }, body: nextAuth })
+    } catch {
+      /* best-effort backfill */
+    }
+  }
   const packagesBody = pk && pk.ok ? pk.body : null
   const balanceBody = bal && bal.ok ? bal.body : null
-  return buildUsage({ overview: ov.body, packages: packagesBody, balance: balanceBody, user, now: Date.now() })
+  return buildUsage({ overview: ov.body, packages: packagesBody, balance: balanceBody, user: accountId || user, now: Date.now() })
 }
 
-export const AntdigitalAuthPlugin = async () => ({
+export const AntdigitalAuthPlugin = async (input) => ({
   config,
   auth: {
     provider: ID,
@@ -804,7 +825,7 @@ export const AntdigitalAuthPlugin = async () => ({
     keysUrl: LOGIN_PAGE_URL,
     methods: [makeBrowserMethod(), loginMethod],
     loader,
-    usage,
+    usage: makeUsage(input && input.client && input.client.auth),
   },
   provider: {
     id: ID,
