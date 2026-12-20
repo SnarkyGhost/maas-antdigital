@@ -1,13 +1,15 @@
 # maas-antdigital — Maas AntDigital（蚂蚁数科 MaaS）
 
-基于 [SnarkyGhost/maas-antdigital](https://github.com/SnarkyGhost/maas-antdigital) 复刻改造，重点将登录逻辑升级为**系统默认浏览器优先**（不再硬编码强制拉起 Google Chrome）。
+作者：SnarkyGhost
+
+在 0.2.4 基础上集成了 [xiyingruyi](https://github.com/xiyingruyi/magpie-maas-antdigital) 的修补：登录逻辑升级为**系统默认浏览器优先**（不再硬编码强制拉起 Google Chrome）。
 
 OpenCode / Magpie 供应商插件：为 **AntDigital MaaS（蚂蚁数科 DTMaaS）** 提供模型推理入口，并把 **Token Plan for Agent 的 Credits 额度** 与 **按量付费账户余额** 显示为 Magpie 额度卡片。
 
 - provider id：`maas-antdigital`
 - 显示名：`Maas AntDigital`
 - 包名：`maas-antdigital`（MIT，零依赖，无构建步骤）
-- 图标：蚂蚁集团（AntGroup）官方 SVG 图标（来自 `maas.antdigital.com` favicon，内嵌为 data URI，无外部图片请求；商标与图形版权归蚂蚁集团/蚂蚁数科所有）
+- 图标：`maas.antdigital.com` 官方 favicon（AntGroup SVG，内嵌为 data URI；版权归蚂蚁数科所有）
 
 ## 功能
 
@@ -25,16 +27,26 @@ OpenCode / Magpie 供应商插件：为 **AntDigital MaaS（蚂蚁数科 DTMaaS�
 
 ## 安装
 
-**GitHub 安装（推荐）**：
+**npm（推荐）**：
 
 ```bash
-magpie plugin add github:xiyingruyi/magpie-maas-antdigital
+magpie plugin add maas-antdigital
 ```
 
-- 仓库：`https://github.com/xiyingruyi/magpie-maas-antdigital`
-- Magpie 插件页分享链接：`https://usemagpie.ai/p/github/xiyingruyi/magpie-maas-antdigital`
+npm 页面：`https://www.npmjs.com/package/maas-antdigital`
+
+> 原 npm 包名 `opencode-antdigital-maas-auth` 已迁到 `maas-antdigital`（旧包已 deprecated）。
+
+**GitHub（同样可用，不打 npm 也能装）**：
+
+```bash
+magpie plugin add github:SnarkyGhost/maas-antdigital
+```
+
+- 仓库：`https://github.com/SnarkyGhost/maas-antdigital`
+- Magpie 插件页分享链接：`https://usemagpie.ai/p/maas-antdigital`（GitHub 链接：`https://usemagpie.ai/p/github/SnarkyGhost/maas-antdigital`）
 - 也可以 `git clone` 后从本地文件夹安装：`magpie plugin add ./maas-antdigital`（或直接给绝对路径）。
-- 仓库带有 `magpie-plugin` topic，可在 Magpie「插件 → 发现 → 非官方插件 · GitHub」中搜索或通过上方链接直接打开详情。
+- 在 Magpie「插件」页搜索 `antdigital` / `maas-antdigital` 即可找到（keywords 含 `magpie`、`magpie-plugin`、`opencode`、`opencode-plugin`、`antdigital`）；在「插件 → 发现 → 非官方插件 · GitHub」里按 Star 排序，0 Star 时位置靠后，可用上面链接直接打开详情或滑到底部。
 
 安装后 Magpie 会加载插件入口 `opencode.mjs`（`package.json` 的 `main` 字段）。
 
@@ -75,7 +87,7 @@ magpie quota
 - 使用 Chromium / Firefox 默认浏览器自动捕获时，仅使用位于系统临时目录的一次性临时 profile，不会读取你日常浏览器的数据，也不读取账号密码；登录成功/失败/取消后都会关闭浏览器并尽力删除该临时 profile。
 - 使用 macOS Safari 默认浏览器时，通过系统自带 `WKWebView` 的纯内存无痕会话（`nonPersistentDataStore`）完成登录，不写临时文件、绝不读取日常 Safari Cookie 数据库或系统钥匙串。
 - **Cookie 只发往 `maas.antdigital.com`**（控制台站点接口）；`maas-api.antdigital.com` 的请求只携带 API Key，绝不携带 Cookie。
-- 图标为蚂蚁集团（AntGroup）官方 SVG 内嵌 data URI（无外部图片请求）；商标与图形版权归蚂蚁集团/蚂蚁数科所有。
+- 图标为 `maas.antdigital.com` 官方 favicon 的 SVG 内嵌 data URI（无外部图片请求）；AntGroup 标识版权归蚂蚁数科所有。
 - 插件不发送遥测、不写日志文件、不调用任何第三方域名；错误信息会对 Cookie / API Key / tenantId 做脱敏并截断。
 - 用户名只以掩码形式展示（如 `a***@example.com`）；`tenantId` 不显示在额度卡片中。
 - 卸载插件即不再使用这些本地保存的凭据；如需彻底清理，可在 Magpie 中删除该账号或手工删除 `plugin-auth.json` 中对应条目。
@@ -102,7 +114,7 @@ magpie quota
 - 非对话模型会被过滤：id 含 `embed`、`rerank`、`tts`、`asr`、`audio`、`image`、`video`、`t2i`、`t2v`、`i2v`、`r2v`、`decision`，或以 `happyhorse`、`wan` 数字、`agentar_` 开头的模型。
 - 未给出限额的模型使用默认值：上下文 `128000`，输出 `32000`。
 - id 中带 `-vl` / `_vl` / `.vl` 分隔段的模型标记为支持图片输入（启发式）。
-- 推理统一走 OpenAI 兼容 Chat Completions：base `https://maas-api.antdigital.com/v1`。
+- 推理统一走 OpenAI 兼容 Chat Completions：base `https://maas-api.antdigital.com/v1`。该供应商同时提供 Anthropic 兼容 root `https://maas-api.antdigital.com` 与 Responses 兼容 base `https://maas-api.antdigital.com/v1`，本插件不强制使用。
 - 可在 Magpie 中手动禁用不想看到的模型。
 
 ## 故障排查
@@ -116,6 +128,7 @@ magpie quota
 - **API Key 被拒**：模型列表请求返回 401/403 时会提示 API Key 被拒绝（并标记需要重新登录）。请确认粘贴的是控制台 API Key 页面生成的 Key，且没有多余空格。
 - **只贴了 ALIPAYJSESSIONID**：控制台校验需要完整 Cookie 请求头（含 `authorization=hmac%20…` 等），单独一个会话 Cookie 无效。
 - **模型列表为空**：确认 API Key 有效且网络可达 `maas-api.antdigital.com`；若接口失败，插件会保留 Magpie 里已有的原始模型列表（不覆盖）。
+- **分页**：`/v1/models` 返回 `has_more: true` 且带 `last_id` 时插件会用 `after_id=<last_id>` 继续请求；没有 `last_id` 则停止。
 - **TLS / 网络 / 代理**：插件不提供跳过 TLS 校验的开关；如遇证书或代理问题，请在系统/Magpie 层面配置可信网络。
 
 ## 从旧自定义供应商迁移
@@ -131,14 +144,16 @@ magpie quota
 ```
 
 3. 把 Agent / 路由组中的模型引用从 `maas-api-antdigital/<model>` 改为 `maas-antdigital/<model>`。
-4. 确认无误后，在 Magpie 界面中手动禁用或删除旧供应商 `maas-antdigital` 以外的旧自定义供应商 `maas-api-antdigital`。
+4. 确认无误后，在 Magpie 界面中手动禁用或删除旧供应商 `maas-api-antdigital`。
+
+注意：旧自定义供应商若有自定义 TLS 跳过选项，不会迁移到本插件。
 
 ## 兼容性
 
 - Magpie：插件实现 `config`、`auth`（`provider`、`icon`、`keysUrl`、`methods`、`loader`、`usage`）与 `provider.models` 钩子；`auth.usage` 仅 Magpie 使用，OpenCode 会忽略。
 - OpenCode 1.x：`opencode.mjs` 作为 `main` 入口，只导出插件函数，兼容 OpenCode 1.x 插件加载。
 - OpenCode 2.x：尚未适配。
-- 运行时：Node 20.10+ 或较新的 Bun（零运行时依赖）。Chromium 默认浏览器自动抓 Cookie 需要全局 WebSocket（Magpie 自带 Bun 或 Node 22+）；非 Chromium 默认浏览器打开方式与手动粘贴方式在 Node 20.10+ 即可运行。
+- 运行时：Node 20.10+ 或较新的 Bun（实现使用 `import … with { type: 'json' }` 导入属性读取 `package.json`，该语法需 Node 20.10+；其余仅使用标准 `fetch`、`Headers`、`URL`、`AbortSignal.timeout`）；零运行时依赖。**默认浏览器自动捕获 Cookie**（Chromium CDP / Firefox WebDriver BiDi）通过全局 WebSocket 连接浏览器调试端口，需要 Magpie 自带的 Bun 或带全局 WebSocket 的新版 Node（Node 22+/26）；macOS 原生 WebKit、非自动捕获的默认浏览器方式与手动粘贴 Cookie 方式在 Node 20.10+ 即可运行。
 
 ## 开发与测试
 
@@ -147,12 +162,16 @@ node --test
 node --check index.mjs && node --check opencode.mjs && node --check browser-login.mjs && node --check icon.mjs
 ```
 
-- 实现集中在 `index.mjs`（常量、纯函数、钩子与 `_internal` 导出）、`browser-login.mjs`（跨平台默认浏览器检测与临时 profile CDP 登录流程）、`icon.mjs`（蚂蚁集团官方 SVG data URI）；`opencode.mjs` 只做 re-export。
+- 实现集中在 `index.mjs`（常量、纯函数、钩子与 `_internal` 导出）、`browser-login.mjs`（跨平台默认浏览器检测，以及 CDP / WebDriver BiDi / macOS WebKit 登录流程）、`icon.mjs`（官方 SVG data URI）；`opencode.mjs` 只做 re-export。
 - 测试使用 Node 内置测试运行器，全部通过 `globalThis.fetch` stub、系统探针桩与合成数据，不访问真实网络，不启动真实浏览器。
+- `_internal` 暴露纯函数（normalize、scrub、isExpired、findTenantId、maskedUserLabel、formatMoney、isNonChatModel、isVisionModel、modelFromRow、modelsFromList、buildUsage，以及 makeBrowserMethod/browserAuthorizeFlow）供单元测试使用。
 
 ## 许可证与致谢
 
 MIT License（见 `LICENSE`）。
 
-- 原项目与控制台接口实测整理：[SnarkyGhost/maas-antdigital](https://github.com/SnarkyGhost/maas-antdigital)（MIT License）。
-- 插件图标来自 `maas.antdigital.com` 官方 favicon（AntGroup 标识，SVG），版权归蚂蚁集团/蚂蚁数科所有，仅用于标识该供应商。
+插件图标来自 `maas.antdigital.com` 官方 favicon（AntGroup 标识，SVG），版权归蚂蚁数科所有，仅用于标识该供应商。
+
+真机经验参考：SnarkyGhost（AntDigital MaaS 控制台接口字段与登录流程的实测整理）。
+
+默认浏览器优先登录（Chromium CDP / Firefox WebDriver BiDi / macOS 原生 WebKit）与账号显示名修复由 [xiyingruyi](https://github.com/xiyingruyi/magpie-maas-antdigital) 贡献。

@@ -1,3 +1,6 @@
+# Internal process docs & audit logs (not part of the public plugin)
+docs/
+
 # local artifacts
 node_modules/
 *.tgz
