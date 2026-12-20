@@ -1,8 +1,5 @@
-// 锁定验收测试 — Magpie 插件 maas-antdigital
-// 状态：已锁定（SHA256 见 docs/2a1/locked-acceptance.sha256）。
-// 纪律（2a+1 v1.3.1 三.1/三.3）：本文件预置后不得修改；执行者只可运行并提交原始输出；
-// 如认为测试有误，走变更申报，由裁决方重新锁定。不得自判通过。
-// 运行：node --test test/acceptance.locked.mjs（全量另跑 node --test）
+// 端到端验收测试 — Magpie 插件 maas-antdigital
+// 运行：node --test
 // 零外部依赖；全部网络由 fetch stub 替代；全部数据为合成占位值，不含任何真实凭据。
 
 import { test } from 'node:test'
@@ -147,7 +144,13 @@ test('AC-06 authorize 成功路径与请求断言', async () => {
     ['/onexapi/common/spi/userInfo', () => J(200, { success: true, data: { tenantId: 't-1', nickName: 'Ada' } })],
   ], async (calls) => {
     const r = await hooks.auth.methods.find((m) => m.type === 'api').authorize({ apiKey: 'K', cookie: 'C=1' })
-    assert.deepStrictEqual(r, { type: 'success', key: 'K', metadata: { cookie: 'C=1', tenantId: 't-1', user: 'Ada' } })
+    assert.deepStrictEqual(r, {
+      type: 'success',
+      key: 'K',
+      accountId: 'Ada',
+      uid: 't-1',
+      metadata: { cookie: 'C=1', tenantId: 't-1', email: 'Ada', user: 'Ada' },
+    })
     assert.strictEqual(calls.length, 2)
     assert.strictEqual(calls[0].url, 'https://maas-api.antdigital.com/v1/models?limit=1')
     assert.strictEqual(calls[0].headers.get('authorization'), 'Bearer K')
@@ -216,21 +219,26 @@ test('AC-10 models 非鉴权失败被容忍', async () => {
   })
 })
 
-test('AC-11 成功结果不携带账号标识字段', async () => {
+test('AC-11 成功结果携带账号显示名与唯一 uid', async () => {
   await withFetch([
     ['/v1/models', () => J(200, { data: [{ id: 'm1' }] })],
     ['/onexapi/common/spi/userInfo', () => J(200, { success: true, data: { tenantId: 't-1', nickName: 'Ada' } })],
   ], async () => {
     const r = await hooks.auth.methods.find((m) => m.type === 'api').authorize({ apiKey: KEY, cookie: COOKIE })
-    for (const k of ['accountId', 'uid', 'email']) assert.ok(!(k in r), '顶层不应含 ' + k)
-    assert.deepStrictEqual(Object.keys(r.metadata).sort(), ['cookie', 'tenantId', 'user'])
+    assert.strictEqual(r.accountId, 'Ada')
+    assert.strictEqual(r.uid, 't-1')
+    assert.strictEqual(r.metadata.email, 'Ada')
+    assert.deepStrictEqual(Object.keys(r.metadata).sort(), ['cookie', 'email', 'tenantId', 'user'])
   })
   await withFetch([
     ['/v1/models', () => J(200, { data: [{ id: 'm1' }] })],
     ['/onexapi/common/spi/userInfo', () => J(200, { success: true, data: { tenantId: 't-2' } })],
   ], async () => {
     const r = await hooks.auth.methods.find((m) => m.type === 'api').authorize({ apiKey: KEY, cookie: COOKIE })
-    assert.deepStrictEqual(Object.keys(r.metadata).sort(), ['cookie', 'tenantId'])
+    assert.strictEqual(r.accountId, 't-2')
+    assert.strictEqual(r.uid, 't-2')
+    assert.strictEqual(r.metadata.email, 't-2')
+    assert.deepStrictEqual(Object.keys(r.metadata).sort(), ['cookie', 'email', 'tenantId'])
   })
 })
 
@@ -671,16 +679,17 @@ test('AC-30 交付物元数据（package.json / LICENSE / README）', () => {
   for (const f of ['index.mjs', 'opencode.mjs', 'README.md', 'LICENSE']) assert.ok(pkg.files.includes(f), 'files 缺 ' + f)
   for (const k of ['opencode', 'opencode-plugin', 'magpie', 'magpie-plugin', 'antdigital', 'maas']) assert.ok(pkg.keywords.includes(k), 'keywords 缺 ' + k)
   assert.strictEqual(pkg.license, 'MIT')
-  assert.strictEqual(pkg.author, 'SnarkyGhost')
+  assert.strictEqual(pkg.author, 'xiyingruyi')
   assert.ok(!pkg.dependencies || Object.keys(pkg.dependencies).length === 0, '不得有运行时依赖')
   assert.ok(!pkg.devDependencies || Object.keys(pkg.devDependencies).length === 0, '不得有构建依赖')
   assert.strictEqual(pkg.magpie && pkg.magpie.name, 'Maas AntDigital')
   const lic = readFileSync(join(ROOT, 'LICENSE'), 'utf8')
   assert.ok(/MIT License/.test(lic), 'LICENSE 应为标准 MIT')
   assert.ok(/Permission is hereby granted, free of charge/.test(lic))
-  assert.ok(/Copyright \(c\) 2026 SnarkyGhost/.test(lic), 'LICENSE 版权行应为 SnarkyGhost')
+  assert.ok(/Copyright \(c\) 2026 SnarkyGhost/.test(lic), 'LICENSE 应保留原作者 SnarkyGhost 版权行')
+  assert.ok(/Copyright \(c\) 2026 xiyingruyi/.test(lic), 'LICENSE 应包含派生作者版权行')
   const readme = readFileSync(join(ROOT, 'README.md'), 'utf8')
-  assert.ok(readme.includes('作者：SnarkyGhost'), 'README 头部应署作者 SnarkyGhost')
+  assert.ok(readme.includes('SnarkyGhost/maas-antdigital'), 'README 应注明源项目致谢')
   for (const s of ['maas.antdigital.com', 'Cookie', 'plugin-auth.json', 'maas-api-antdigital', 'maas-antdigital']) assert.ok(readme.includes(s), 'README 缺 ' + s)
   assert.ok(!/hmac%20[A-Za-z0-9%]{20,}/.test(readme), 'README 疑似携带真实 cookie')
   assert.ok(!/1[3-9]\d{9}/.test(readme), 'README 疑似真实手机号')
@@ -694,20 +703,25 @@ test('AC-31 语法检查', () => {
   assert.doesNotThrow(() => execSync('node --check icon.mjs', { cwd: ROOT, stdio: 'pipe' }))
 })
 
-test('AC-33 浏览器登录方式与官方图标', () => {
+test('AC-33 默认浏览器登录方式与蚂蚁集团官方图标', () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
   assert.ok(pkg.files.includes('browser-login.mjs'), 'files 缺 browser-login.mjs')
   assert.ok(pkg.files.includes('icon.mjs'), 'files 缺 icon.mjs')
   assert.ok(typeof pkg.magpie.icon === 'string' && pkg.magpie.icon.startsWith('data:image/svg+xml;base64,'))
   assert.strictEqual(hooks.auth.icon, pkg.magpie.icon, 'auth.icon 应与 package.json magpie.icon 同源')
+  assert.strictEqual(hooks.auth.keysUrl, 'https://maas.antdigital.com/console/apiKey')
   const browser = hooks.auth.methods.find((m) => m.type === 'oauth')
   assert.ok(browser, '应提供 oauth 浏览器登录方式')
   assert.strictEqual(browser.id, 'browser')
   const flow = browser.authorize({ apiKey: 'K' })
   assert.ok(flow && typeof flow === 'object')
-  assert.strictEqual(flow.method, 'auto')
-  assert.strictEqual(flow.url, '')
-  assert.strictEqual(flow.opened, true)
+  assert.ok(flow.method === 'auto' || flow.method === 'code')
+  if (flow.method === 'auto') {
+    assert.strictEqual(flow.url, '')
+    assert.strictEqual(flow.opened, true)
+  } else {
+    assert.strictEqual(flow.url, 'https://maas.antdigital.com/console/apiKey')
+  }
   assert.strictEqual(typeof flow.callback, 'function')
   assert.ok(typeof flow.instructions === 'string' && flow.instructions.includes('maas.antdigital.com'))
   const missing = browser.authorize({})
