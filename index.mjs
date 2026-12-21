@@ -7,6 +7,7 @@ import {
   DEFAULT_LOGIN_TIMEOUT_MS as BROWSER_LOGIN_TIMEOUT_MS,
   LOGIN_PAGE_URL,
   detectDefaultBrowser,
+  findInstalledChromium,
   signInWithBrowser,
 } from './browser-login.mjs'
 
@@ -177,7 +178,28 @@ const maskedUserLabel = (json) => {
   return ''
 }
 
-const accountDisplayName = (user, tenantId) => {
+const STABLE_ACCOUNT_KEYS = ['email', 'alipayLogonId', 'logonId', 'mobile', 'phone', 'phoneNumber']
+
+const stableAccountLabel = (json) => {
+  if (!json || typeof json !== 'object') return ''
+  for (const key of STABLE_ACCOUNT_KEYS) {
+    const raw = findLabelValue(json, key)
+    if (!raw) continue
+    const masked = maskLabel(raw)
+    if (masked) return masked
+  }
+  return ''
+}
+
+const maskedEmail = (json) => {
+  if (!json || typeof json !== 'object') return ''
+  const raw = findLabelValue(json, 'email')
+  return raw ? maskLabel(raw) : ''
+}
+
+const accountDisplayName = (json, user, tenantId) => {
+  const stable = stableAccountLabel(json)
+  if (stable) return stable
   const label = text(user)
   if (label) return label
   const tid = text(tenantId)
@@ -290,8 +312,9 @@ const authorize = async (inputs) => {
   const tenantId = findTenantId(info.body)
   if (!tenantId) return { type: 'failed', error: boundedError(MSG_NO_TENANT, [cookie, apiKey]) }
   const user = maskedUserLabel(info.body)
-  const accountId = accountDisplayName(user, tenantId)
-  const metadata = { cookie, tenantId, email: accountId }
+  const accountId = accountDisplayName(info.body, user, tenantId)
+  const email = maskedEmail(info.body)
+  const metadata = { cookie, tenantId, ...(email ? { email } : {}) }
   if (user) metadata.user = user
   return { type: 'success', key: apiKey, accountId, uid: tenantId, metadata }
 }
@@ -330,6 +353,12 @@ const browserAuthorizeFlow = (inputs, deps = {}) => {
       : typeof deps.detectBrowser === 'function'
         ? deps.detectBrowser
         : detectDefaultBrowser
+  const fallbackBrowser =
+    typeof deps === 'function'
+      ? findInstalledChromium
+      : deps && typeof deps.fallbackBrowser === 'function'
+        ? deps.fallbackBrowser
+        : findInstalledChromium
 
   let detected = null
   try {
@@ -337,38 +366,63 @@ const browserAuthorizeFlow = (inputs, deps = {}) => {
   } catch {
     detected = null
   }
+  const detectionFailed = !detected
+  if (detectionFailed) {
+    try {
+      detected = fallbackBrowser()
+    } catch {
+      detected = null
+    }
+  }
 
-  // Fallback only for browsers that cannot provide isolated automatic cookie capture
-  // (e.g. Arc/Dia or unknown non-Chromium/non-Firefox browsers on Linux/Windows).
-  // Never force-launch Google Chrome: open the console directly in the OS default browser.
+  // Fallback only when detection failed or the detected browser cannot provide
+  // isolated automatic cookie capture (e.g. Arc/Dia).
   if (!detected || !detected.supported || !detected.executable) {
-    const label = detected && detected.name ? detected.name : '系统默认浏览器'
-    const labelEn = detected && detected.name ? detected.name : 'your default browser'
+    const detectedName = detected && detected.name ? detected.name : ''
+    const manualCallback = async (code) => {
+      const res = await authorize({ apiKey, cookie: code })
+      if (res.type !== 'success') return res
+      return {
+        type: 'success',
+        key: res.key,
+        access: res.key,
+        apiKey: res.key,
+        accountId: res.accountId,
+        uid: res.uid,
+        metadata: res.metadata,
+      }
+    }
+    if (detectionFailed) {
+      return {
+        url: LOGIN_PAGE_URL,
+        method: 'code',
+        instructions:
+          `Could not detect the system default browser, and no installed Chromium-family browser was found for automatic cookie capture. Open ${LOGIN_PAGE_URL} in your default browser, sign in, open DevTools → Network, copy the full Cookie request header from any console request, and paste it below.\n` +
+          `未能识别系统默认浏览器，也未找到可自动捕获 Cookie 的 Chromium 系浏览器。请用系统默认浏览器打开 ${LOGIN_PAGE_URL} 登录，打开开发者工具 → 网络（Network），复制任意控制台请求的完整 Cookie 请求头并粘贴到下方输入框。`,
+        callback: manualCallback,
+      }
+    }
+    const label = detectedName || '当前默认浏览器'
+    const labelEn = detectedName || 'your default browser'
+    const namedZh = detectedName
+      ? `检测到系统默认浏览器为 ${label}（不支持自动隔离读取 Cookie）`
+      : '当前默认浏览器不支持自动隔离读取 Cookie'
     return {
       url: LOGIN_PAGE_URL,
       method: 'code',
       instructions:
         `Opening ${LOGIN_PAGE_URL} in ${labelEn} (does not support automatic isolated cookie capture). Sign in there (or reuse an existing session), open DevTools → Network, copy the full Cookie request header from any console request, and paste it below.\n` +
-        `检测到系统默认浏览器为 ${label}（不支持自动隔离读取 Cookie），已直接用你的默认浏览器打开蚂蚁数科控制台（${LOGIN_PAGE_URL}），不会强制启动 Google Chrome。请在默认浏览器中完成登录（已登录可直接复用），打开开发者工具 → 网络（Network），复制任意控制台请求的完整 Cookie 请求头并粘贴到下方输入框。`,
-      async callback(code) {
-        const res = await authorize({ apiKey, cookie: code })
-        if (res.type !== 'success') return res
-        return {
-          type: 'success',
-          key: res.key,
-          access: res.key,
-          apiKey: res.key,
-          accountId: res.accountId,
-          uid: res.uid,
-          metadata: res.metadata,
-        }
-      },
+        `${namedZh}，已直接用你的默认浏览器打开蚂蚁数科控制台（${LOGIN_PAGE_URL}），不会强制启动 Google Chrome。请在默认浏览器中完成登录（已登录可直接复用），打开开发者工具 → 网络（Network），复制任意控制台请求的完整 Cookie 请求头并粘贴到下方输入框。`,
+      callback: manualCallback,
     }
   }
 
   const engine = detected.engine || 'cdp'
-  const browserName = detected.name || 'default browser'
-  const instructions =
+  const browserName = detected.name || 'Chromium browser'
+  const fallbackInstructions =
+    `Could not detect the system default browser. Falling back to your installed ${browserName} in an isolated temporary profile to open the AntDigital console — sign in there (Alipay scan / password / SMS as prompted); the plugin reads only the maas.antdigital.com console Cookie, validates it, then closes the window. No password is read or stored. The window waits up to 5 minutes.\n` +
+    `未能识别系统默认浏览器，已回退到已安装的 ${browserName} 隔离临时窗口并打开蚂蚁数科控制台，请在里面完成登录（支付宝扫码/账号密码/短信均可）。插件只读取 maas.antdigital.com 的控制台 Cookie 并校验，成功后自动关闭窗口；不读取密码，最长等待 5 分钟。`
+  const normalInstructions =
     engine === 'webkit'
       ? `A native macOS WebKit window (same engine as ${browserName}, non-persistent in-memory session) opens on the AntDigital console — sign in there (Alipay scan / password / SMS as prompted); the plugin reads only the maas.antdigital.com console Cookie, validates it against the console API, then closes the window. No password is read or stored, daily Safari data is untouched, and Google Chrome is not launched. The window waits up to 5 minutes.\n` +
         `将打开 macOS 原生 WebKit 独立登录窗口（与你的默认浏览器 ${browserName} 同源内核，纯内存无痕会话，不会启动 Google Chrome）并加载蚂蚁数科控制台，请在里面完成登录（支付宝扫码/账号密码/短信均可）。插件只读取 maas.antdigital.com 的控制台 Cookie 并校验，成功后自动关闭窗口；不读取密码、不碰日常 Safari 数据，最长等待 5 分钟。`
@@ -377,6 +431,7 @@ const browserAuthorizeFlow = (inputs, deps = {}) => {
           `将使用你的系统默认浏览器（${browserName}）弹出独立窗口并打开蚂蚁数科控制台，请在里面完成登录（支付宝扫码/账号密码/短信均可）。插件通过 WebDriver BiDi 只读取 maas.antdigital.com 的控制台 Cookie 并校验，成功后自动关闭窗口；不读取密码，最长等待 5 分钟。`
         : `A private ${browserName} window (your system default browser) opens on the AntDigital console — sign in there (Alipay scan / password / SMS as prompted); the plugin reads only the maas.antdigital.com console Cookie, validates it against the console API, then closes the window. No password is read or stored. The window waits up to 5 minutes.\n` +
           `将使用你的系统默认浏览器（${browserName}）弹出独立窗口并打开蚂蚁数科控制台，请在里面完成登录（支付宝扫码/账号密码/短信均可）。插件只读取 maas.antdigital.com 的控制台 Cookie 并校验，成功后自动关闭窗口；不读取密码，最长等待 5 分钟。`
+  const instructions = detectionFailed ? fallbackInstructions : normalInstructions
 
   return {
     url: '',
@@ -415,7 +470,11 @@ const browserAuthorizeFlow = (inputs, deps = {}) => {
             if (ov.networkError || !ov.ok) return { ok: false }
             const meta = { tenantId }
             const user = maskedUserLabel(info.body)
+            const accountId = accountDisplayName(info.body, user, tenantId)
+            const email = maskedEmail(info.body)
             if (user) meta.user = user
+            if (accountId) meta.accountId = accountId
+            if (email) meta.email = email
             return { ok: true, meta }
           },
         })
@@ -426,8 +485,9 @@ const browserAuthorizeFlow = (inputs, deps = {}) => {
         const tenantId = typeof meta.tenantId === 'string' ? meta.tenantId.trim() : ''
         if (!tenantId) return { type: 'failed', error: boundedError(MSG_NO_TENANT, [apiKey, res.cookie]) }
         const user = meta.user ? String(meta.user).trim() : ''
-        const accountId = accountDisplayName(user, tenantId)
-        const metadata = { cookie: res.cookie, tenantId, email: accountId }
+        const accountId = text(meta.accountId) || accountDisplayName(null, user, tenantId)
+        const email = text(meta.email)
+        const metadata = { cookie: res.cookie, tenantId, ...(email ? { email } : {}) }
         if (user) metadata.user = user
         return { type: 'success', key: apiKey, access: apiKey, apiKey, accountId, uid: tenantId, metadata }
       } catch (e) {
@@ -736,6 +796,43 @@ const consoleHeaders = (cookie) => ({
   'user-agent': BROWSER_UA,
 })
 
+const backfillAccountFields = async (authClient, fallbackAuth, ctx = {}) => {
+  if (!authClient || typeof authClient.set !== 'function') return false
+  const { tenantId, displayUser, infoBody, apiKey } = ctx
+  const apply = async (stored) => {
+    if (!isPlainObject(stored)) return false
+    if (text(stored.accountId)) return false
+    const sMeta = isPlainObject(stored.metadata) ? stored.metadata : {}
+    const storedTenant = text(sMeta.tenantId) || text(tenantId)
+    if (!storedTenant) return false
+    const storedKey = normalizeApiKey(stored.key)
+    const body = infoBody && storedKey && storedKey === apiKey ? infoBody : null
+    const display = text(sMeta.user) || text(sMeta.email) || text(displayUser)
+    const accountId = accountDisplayName(body, display, storedTenant)
+    if (!accountId) return false
+    const nextMeta = { ...sMeta }
+    if (!text(nextMeta.tenantId)) nextMeta.tenantId = storedTenant
+    if (!text(nextMeta.user) && display) nextMeta.user = display
+    const nextAuth = { ...stored, accountId, metadata: nextMeta }
+    if (!text(stored.uid)) nextAuth.uid = storedTenant
+    await authClient.set({ path: { id: ID }, body: nextAuth })
+    return true
+  }
+  try {
+    if (typeof authClient.lock === 'function') {
+      let ran = false
+      await authClient.lock.call(authClient, { path: { id: ID } }, async (stored) => {
+        ran = true
+        await apply(stored)
+      })
+      if (ran) return true
+    }
+    return await apply(fallbackAuth)
+  } catch {
+    return false
+  }
+}
+
 const makeUsage = (authClient) => async (getAuth) => {
   let auth = null
   try {
@@ -753,7 +850,7 @@ const makeUsage = (authClient) => async (getAuth) => {
   }
   let tenantId = typeof meta.tenantId === 'string' ? meta.tenantId.trim() : ''
   const hasAccountId = Boolean(auth && typeof auth.accountId === 'string' && auth.accountId.trim())
-  const hasMetaEmail = Boolean(typeof meta.email === 'string' && meta.email.trim())
+  let infoBody = null
   let user =
     (typeof meta.user === 'string' && meta.user.trim()) ||
     (typeof meta.email === 'string' && meta.email.trim()) ||
@@ -771,6 +868,7 @@ const makeUsage = (authClient) => async (getAuth) => {
     if (!info.ok) {
       return { windows: [], error: boundedError(msgUsageStatus(info.status), secrets), signIn: 'kept' }
     }
+    infoBody = info.body
     tenantId = findTenantId(info.body)
     if (!user) user = maskedUserLabel(info.body)
     if (!tenantId) {
@@ -793,28 +891,13 @@ const makeUsage = (authClient) => async (getAuth) => {
     fetchJson(base + '/credit/plan/packages', consoleHeaders(cookie), USAGE_TIMEOUT),
     fetchJson(base + '/balance', consoleHeaders(cookie), USAGE_TIMEOUT),
   ])
-  const accountId = accountDisplayName(user, tenantId)
-  if (accountId && (!hasAccountId || !hasMetaEmail) && auth && authClient && typeof authClient.set === 'function') {
-    const nextAuth = {
-      ...auth,
-      accountId,
-      uid: tenantId,
-      metadata: {
-        ...meta,
-        tenantId,
-        email: accountId,
-        ...(user ? { user } : {}),
-      },
-    }
-    try {
-      await authClient.set({ path: { id: ID }, body: nextAuth })
-    } catch {
-      /* best-effort backfill */
-    }
+  const accountId = accountDisplayName(infoBody, user, tenantId)
+  if (!hasAccountId && auth) {
+    await backfillAccountFields(authClient, auth, { tenantId, displayUser: user, infoBody, apiKey })
   }
   const packagesBody = pk && pk.ok ? pk.body : null
   const balanceBody = bal && bal.ok ? bal.body : null
-  return buildUsage({ overview: ov.body, packages: packagesBody, balance: balanceBody, user: accountId || user, now: Date.now() })
+  return buildUsage({ overview: ov.body, packages: packagesBody, balance: balanceBody, user: user || accountId, now: Date.now() })
 }
 
 export const AntdigitalAuthPlugin = async (input) => ({

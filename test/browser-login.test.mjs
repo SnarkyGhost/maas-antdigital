@@ -10,6 +10,7 @@ import {
   cookieHeaderFrom,
   detectDefaultBrowser,
   findBrowser,
+  findInstalledChromium,
   parseLinuxDesktopExec,
   parseMacDefaultBrowserId,
   parseWindowsDefaultBrowserCommand,
@@ -422,7 +423,7 @@ test('AC-33: 默认浏览器为 Chromium 系时走 method=auto (engine=cdp) 并�
     assert.strictEqual(r.uid, 't-9')
     assert.strictEqual(r.metadata.cookie, 'authorization=hmac%20demo; ALIPAYJSESSIONID=S')
     assert.strictEqual(r.metadata.tenantId, 't-9')
-    assert.strictEqual(r.metadata.email, 'alice')
+    assert.ok(!('email' in r.metadata), 'loginName 不是邮箱，不应写入 metadata.email')
     assert.strictEqual(r.metadata.user, 'alice')
     assert.ok(calls.some((u) => u.includes('/v1/models?limit=1')))
     assert.ok(calls.some((u) => u.includes('/credit/plan/overview')))
@@ -468,7 +469,7 @@ test('AC-33f: 默认浏览器为 macOS Safari 时走 method=auto (engine=webkit)
     assert.strictEqual(r.type, 'success')
     assert.strictEqual(r.accountId, 'Ada')
     assert.strictEqual(r.uid, 't-safari')
-    assert.strictEqual(r.metadata.email, 'Ada')
+    assert.ok(!('email' in r.metadata), '仅昵称时 metadata.email 应缺省')
     assert.strictEqual(r.metadata.tenantId, 't-safari')
     assert.strictEqual(r.metadata.user, 'Ada')
   } finally {
@@ -482,7 +483,7 @@ test('AC-33f: 默认浏览器为 Firefox 时走 method=auto (engine=bidi) 自动
     const u = String(url)
     if (u.includes('/v1/models?limit=1')) return new Response(JSON.stringify({ data: [{ id: 'm1' }] }), { status: 200 })
     if (u.includes('/onexapi/common/spi/userInfo'))
-      return new Response(JSON.stringify({ success: true, data: { tenantId: 't-ff', nickName: 'Fox' } }), { status: 200 })
+      return new Response(JSON.stringify({ success: true, data: { tenantId: 't-ff', nickName: 'Fox', email: 'fox@example.com' } }), { status: 200 })
     if (u.includes('/credit/plan/overview'))
       return new Response(JSON.stringify({ success: true, data: { totalRemainingCredit: 500, totalCredit: 1000 } }), { status: 200 })
     throw new Error('unexpected fetch ' + u)
@@ -509,6 +510,10 @@ test('AC-33f: 默认浏览器为 Firefox 时走 method=auto (engine=bidi) 自动
     const r = await flow.callback('', {})
     assert.deepStrictEqual(seen, { browserPath: '/Applications/Firefox.app/Contents/MacOS/firefox', engine: 'bidi' })
     assert.strictEqual(r.type, 'success')
+    assert.strictEqual(r.accountId, 'f***@example.com')
+    assert.strictEqual(r.uid, 't-ff')
+    assert.strictEqual(r.metadata.email, 'f***@example.com')
+    assert.strictEqual(r.metadata.user, 'Fox')
     assert.strictEqual(r.metadata.tenantId, 't-ff')
   } finally {
     globalThis.fetch = originalFetch
@@ -552,7 +557,7 @@ test('AC-33d: 默认浏览器不支持自动捕获（如 Arc）时降级为 meth
     assert.strictEqual(r.access, 'K-ARC')
     assert.strictEqual(r.accountId, 'Ada')
     assert.strictEqual(r.uid, 't-arc')
-    assert.strictEqual(r.metadata.email, 'Ada')
+    assert.ok(!('email' in r.metadata), '仅昵称时 metadata.email 应缺省')
     assert.strictEqual(r.metadata.cookie, 'authorization=hmac%20demo; ALIPAYJSESSIONID=S')
     assert.strictEqual(r.metadata.tenantId, 't-arc')
     assert.strictEqual(r.metadata.user, 'Ada')
@@ -617,6 +622,139 @@ test('AC-33: oauth 浏览器登录取消→返回 failed 且提示手动备用�
     assert.strictEqual(r.type, 'failed')
     assert.ok(/manual|手动/.test(r.error), '取消应提示可改用手动 Cookie 备用方式')
     assert.ok(!r.error.includes('KEY-SECRET-XYZ'))
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('AC-33g: findInstalledChromium 仅在存在对应可执行文件时返回 CDP 回退候选', () => {
+  const hit = findInstalledChromium({
+    os: 'darwin',
+    home: '/Users/demo',
+    exists: (p) => p === '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+  })
+  assert.deepStrictEqual(hit, {
+    supported: true,
+    engine: 'cdp',
+    executable: '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    name: 'Microsoft Edge',
+    id: 'fallback-cdp',
+  })
+  assert.strictEqual(
+    findInstalledChromium({ os: 'darwin', home: '/Users/demo', exists: () => false }),
+    null,
+  )
+})
+
+test('AC-33g: 默认浏览器探测失败但存在已安装 Chromium 候选→回退 CDP auto，且文案不自称系统默认浏览器', async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async (url) => {
+    const u = String(url)
+    if (u.includes('/v1/models?limit=1')) return new Response(JSON.stringify({ data: [{ id: 'm1' }] }), { status: 200 })
+    if (u.includes('/onexapi/common/spi/userInfo'))
+      return new Response(JSON.stringify({ success: true, data: { tenantId: 't-fb', nickName: 'Ada' } }), { status: 200 })
+    if (u.includes('/credit/plan/overview'))
+      return new Response(JSON.stringify({ success: true, data: { totalRemainingCredit: 500, totalCredit: 1000 } }), { status: 200 })
+    throw new Error('unexpected fetch ' + u)
+  }
+  try {
+    const fallback = {
+      supported: true,
+      engine: 'cdp',
+      executable: '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+      name: 'Microsoft Edge',
+      id: 'fallback-cdp',
+    }
+    let fallbackCalls = 0
+    let seen = null
+    const method = _internal.makeBrowserMethod({
+      detectBrowser: () => null,
+      fallbackBrowser: () => {
+        fallbackCalls++
+        return fallback
+      },
+      signIn: async ({ browserPath, engine, validate }) => {
+        seen = { browserPath, engine }
+        const verdict = await validate('authorization=hmac%20fbtest; ALIPAYJSESSIONID=FBFB')
+        return { ok: true, cookie: 'authorization=hmac%20fbtest; ALIPAYJSESSIONID=FBFB', meta: verdict.meta }
+      },
+    })
+    const flow = method.authorize({ apiKey: 'K-FB' })
+    assert.strictEqual(fallbackCalls, 1)
+    assert.strictEqual(flow.method, 'auto')
+    assert.strictEqual(flow.opened, true)
+    assert.ok(flow.instructions.includes('未能识别系统默认浏览器'))
+    assert.ok(flow.instructions.includes('Microsoft Edge'))
+    assert.ok(!flow.instructions.includes('将使用你的系统默认浏览器'), '回退文案不得自称系统默认浏览器')
+    const r = await flow.callback('', {})
+    assert.deepStrictEqual(seen, { browserPath: fallback.executable, engine: 'cdp' })
+    assert.strictEqual(r.type, 'success')
+    assert.strictEqual(r.accountId, 'Ada')
+    assert.strictEqual(r.uid, 't-fb')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('AC-33g: 默认浏览器探测失败且无候选→method=code，文案准确不出现“系统默认浏览器为 系统默认浏览器”', () => {
+  let fallbackCalls = 0
+  const method = _internal.makeBrowserMethod({
+    detectBrowser: () => {
+      throw new Error('detect failed')
+    },
+    fallbackBrowser: () => {
+      fallbackCalls++
+      return null
+    },
+    signIn: async () => {
+      throw new Error('must not launch browser when no candidate')
+    },
+  })
+  const flow = method.authorize({ apiKey: 'K-NONE' })
+  assert.strictEqual(fallbackCalls, 1)
+  assert.strictEqual(flow.method, 'code')
+  assert.strictEqual(flow.url, LOGIN_PAGE_URL)
+  assert.ok(flow.instructions.includes('未能识别系统默认浏览器'))
+  assert.ok(flow.instructions.includes('未找到可自动捕获 Cookie 的 Chromium 系浏览器'))
+  assert.ok(!flow.instructions.includes('检测到系统默认浏览器为 系统默认浏览器'))
+})
+
+test('AC-33d2: 明确不支持的默认浏览器（Arc）不调用 Chromium 候选回退，保持 method=code', async () => {
+  let fallbackCalls = 0
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async (url) => {
+    const u = String(url)
+    if (u.includes('/v1/models?limit=1')) return new Response(JSON.stringify({ data: [{ id: 'm1' }] }), { status: 200 })
+    if (u.includes('/onexapi/common/spi/userInfo'))
+      return new Response(JSON.stringify({ success: true, data: { tenantId: 't-arc2', nickName: 'Ada' } }), { status: 200 })
+    throw new Error('unexpected fetch ' + u)
+  }
+  try {
+    const method = _internal.makeBrowserMethod({
+      detectBrowser: () => ({
+        supported: false,
+        engine: 'manual',
+        executable: null,
+        name: 'Arc',
+        id: 'company.thebrowser.browser',
+      }),
+      fallbackBrowser: () => {
+        fallbackCalls++
+        return { supported: true, engine: 'cdp', executable: '/fake/chrome', name: 'Google Chrome' }
+      },
+      signIn: async () => {
+        throw new Error('must not launch any browser')
+      },
+    })
+    const flow = method.authorize({ apiKey: 'K-ARC2' })
+    assert.strictEqual(fallbackCalls, 0, '已知不支持的默认浏览器不得偷偷回退 Chromium')
+    assert.strictEqual(flow.method, 'code')
+    assert.ok(flow.instructions.includes('Arc'))
+    const r = await flow.callback('authorization=hmac%20arc; ALIPAYJSESSIONID=ARC')
+    assert.strictEqual(r.type, 'success')
+    assert.strictEqual(r.accountId, 'Ada')
+    assert.strictEqual(r.uid, 't-arc2')
+    assert.ok(!('email' in r.metadata))
   } finally {
     globalThis.fetch = originalFetch
   }

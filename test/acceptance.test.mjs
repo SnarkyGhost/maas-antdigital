@@ -149,7 +149,7 @@ test('AC-06 authorize 成功路径与请求断言', async () => {
       key: 'K',
       accountId: 'Ada',
       uid: 't-1',
-      metadata: { cookie: 'C=1', tenantId: 't-1', email: 'Ada', user: 'Ada' },
+      metadata: { cookie: 'C=1', tenantId: 't-1', user: 'Ada' },
     })
     assert.strictEqual(calls.length, 2)
     assert.strictEqual(calls[0].url, 'https://maas-api.antdigital.com/v1/models?limit=1')
@@ -219,7 +219,7 @@ test('AC-10 models 非鉴权失败被容忍', async () => {
   })
 })
 
-test('AC-11 成功结果携带账号显示名与唯一 uid', async () => {
+test('AC-11 成功结果携带账号显示名与唯一 uid；非邮箱不回填 metadata.email', async () => {
   await withFetch([
     ['/v1/models', () => J(200, { data: [{ id: 'm1' }] })],
     ['/onexapi/common/spi/userInfo', () => J(200, { success: true, data: { tenantId: 't-1', nickName: 'Ada' } })],
@@ -227,8 +227,8 @@ test('AC-11 成功结果携带账号显示名与唯一 uid', async () => {
     const r = await hooks.auth.methods.find((m) => m.type === 'api').authorize({ apiKey: KEY, cookie: COOKIE })
     assert.strictEqual(r.accountId, 'Ada')
     assert.strictEqual(r.uid, 't-1')
-    assert.strictEqual(r.metadata.email, 'Ada')
-    assert.deepStrictEqual(Object.keys(r.metadata).sort(), ['cookie', 'email', 'tenantId', 'user'])
+    assert.ok(!('email' in r.metadata), '昵称不是邮箱，不应写入 metadata.email')
+    assert.deepStrictEqual(Object.keys(r.metadata).sort(), ['cookie', 'tenantId', 'user'])
   })
   await withFetch([
     ['/v1/models', () => J(200, { data: [{ id: 'm1' }] })],
@@ -237,8 +237,8 @@ test('AC-11 成功结果携带账号显示名与唯一 uid', async () => {
     const r = await hooks.auth.methods.find((m) => m.type === 'api').authorize({ apiKey: KEY, cookie: COOKIE })
     assert.strictEqual(r.accountId, 't-2')
     assert.strictEqual(r.uid, 't-2')
-    assert.strictEqual(r.metadata.email, 't-2')
-    assert.deepStrictEqual(Object.keys(r.metadata).sort(), ['cookie', 'email', 'tenantId'])
+    assert.ok(!('email' in r.metadata), 'tenant 兜底不是邮箱，不应写入 metadata.email')
+    assert.deepStrictEqual(Object.keys(r.metadata).sort(), ['cookie', 'tenantId'])
   })
 })
 
@@ -718,6 +718,7 @@ test('AC-33 默认浏览器登录方式与蚂蚁集团官方图标', () => {
   assert.strictEqual(browser.id, 'browser')
   const flow = browser.authorize({ apiKey: 'K' })
   assert.ok(flow && typeof flow === 'object')
+  // 环境冒烟：真实 OS 探测结果因机器而异；三分支确定性行为由 test/browser-login.test.mjs 的 AC-33g/AC-33d2 覆盖。
   assert.ok(flow.method === 'auto' || flow.method === 'code')
   if (flow.method === 'auto') {
     assert.strictEqual(flow.url, '')

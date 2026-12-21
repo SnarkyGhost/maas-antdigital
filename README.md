@@ -83,7 +83,8 @@ magpie quota
 
 ## 数据与隐私
 
-- 凭据只保存在本机 Magpie 的 `plugin-auth.json`（`~/.config/magpie/plugin-auth.json`，权限 600），由 Magpie 负责读写：`key` 字段存 API Key，`accountId` 与 `metadata.email` 保存脱敏后的账号显示名（让 Magpie 显示账号名而非 API Key），`uid` 保存 `tenantId`（同一账号重新登录时自动替换），`metadata` 保存 `cookie`、`tenantId` 及可选的掩码用户名。
+- 凭据只保存在本机 Magpie 的 `plugin-auth.json`（`~/.config/magpie/plugin-auth.json`，权限 600），由 Magpie 负责读写：`key` 字段存 API Key；`accountId` 保存稳定的脱敏账号标识（优先 `email`，其次 `alipayLogonId` / `logonId` / `mobile` / `phone` / `phoneNumber` 等稳定字段，找不到才退回掩码昵称或 `tenantId` 兜底，让 Magpie 显示可读账号名而不是 API Key）；`metadata.email` 仅在取得 `email` 字段时写入脱敏邮箱；`uid` 保存 `tenantId`（同一账号重新登录时自动替换）；`metadata` 另外保存 `cookie`、`tenantId` 及可选的 `user` 展示昵称。
+- **从旧版本升级（账号标识变更）**：本版把 `accountId` 从优先昵称改为优先稳定脱敏标识（邮箱 / 登录名 / 手机 → 昵称 → tenant 兜底）。如果旧版已登录过，旧账号条目里的 `accountId` 仍可能是昵称或缺失：升级后首次额度刷新会 best-effort 给缺 `accountId` 的旧记录补齐身份（不新增网络请求，也不会把昵称写进 `metadata.email`）；但重登录时新旧 `accountId` 不一致，Magpie 可能按规则生成一个新的账号条目并列显示。出现重复时在 Magpie 账号列表里删除旧条目（或把相关配置迁到新条目）即可，这是一次性操作；旧记录里历史写入的 `metadata.email` 不再改写。
 - 使用 Chromium / Firefox 默认浏览器自动捕获时，仅使用位于系统临时目录的一次性临时 profile，不会读取你日常浏览器的数据，也不读取账号密码；登录成功/失败/取消后都会关闭浏览器并尽力删除该临时 profile。
 - 使用 macOS Safari 默认浏览器时，通过系统自带 `WKWebView` 的纯内存无痕会话（`nonPersistentDataStore`）完成登录，不写临时文件、绝不读取日常 Safari Cookie 数据库或系统钥匙串。
 - **Cookie 只发往 `maas.antdigital.com`**（控制台站点接口）；`maas-api.antdigital.com` 的请求只携带 API Key，绝不携带 Cookie。
@@ -120,6 +121,7 @@ magpie quota
 ## 故障排查
 
 - **默认浏览器是 Arc / Dia 等为什么需要复制 Cookie**：这类浏览器不支持独立的临时 profile 调试端口，为了不越权读取日常浏览器数据、也不强制启动 Google Chrome，插件会直接用你的默认浏览器打开控制台，复制粘贴一次完整 Cookie 即可。
+- **默认浏览器探测失败 / 自动登录走了回退**：Windows 注册表读不到默认浏览器、Linux 缺 `xdg-settings` / `xdg-mime` 或 macOS plist 不可读时，插件会优先尝试已安装的 Chromium 系浏览器（Edge / Chrome / Chromium / Brave / Vivaldi / Opera）用隔离临时窗口自动读取 Cookie；找不到可用 Chromium 系浏览器时，才直接用系统默认浏览器打开控制台并引导手动粘贴完整 Cookie，不会强拉 Google Chrome。探测到的默认浏览器明确不支持隔离捕获（如 Arc / Dia）时仍直接走手动粘贴。
 - **macOS Safari 自动登录窗口无法弹出**：确认 `/usr/bin/osascript` 可正常执行，或改用“手动粘贴 Cookie”（方式 B）。
 - **Firefox 自动登录提示未开启调试端口**：WebDriver BiDi `storage.getCookies` 需要 Firefox 124 及以上版本；旧版 Firefox 请升级或改用方式 B。
 - **浏览器登录窗口被关闭 / 超时（5 分钟）**：重新登录并重试，或改用“手动粘贴 Cookie”（方式 B）。

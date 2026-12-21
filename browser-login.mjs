@@ -591,6 +591,21 @@ export function browserCandidates({ os = platform(), home = homedir(), defaultBr
   return list
 }
 
+export function findInstalledChromium({ os = platform(), home = homedir(), exists = existsSync } = {}) {
+  for (const candidate of browserCandidates({ os, home })) {
+    if (candidate && exists(candidate)) {
+      return {
+        supported: true,
+        engine: 'cdp',
+        executable: candidate,
+        name: friendlyExeName(candidate),
+        id: 'fallback-cdp',
+      }
+    }
+  }
+  return null
+}
+
 export function findBrowser({ defaultBrowser, exists = existsSync } = {}) {
   const detected = defaultBrowser === undefined ? detectDefaultBrowser({ exists }) : defaultBrowser
   if (detected && detected.supported && detected.executable && exists(detected.executable)) {

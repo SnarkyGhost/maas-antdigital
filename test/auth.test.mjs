@@ -125,7 +125,7 @@ test('AC-06: authorize 成功路径与请求断言（首请求精确 URL、不�
         key: 'K',
         accountId: 'Ada',
         uid: 't-1',
-        metadata: { cookie: 'C=1', tenantId: 't-1', email: 'Ada', user: 'Ada' },
+        metadata: { cookie: 'C=1', tenantId: 't-1', user: 'Ada' },
       })
       assert.strictEqual(calls.length, 2)
       assert.strictEqual(calls[0].url, 'https://maas-api.antdigital.com/v1/models?limit=1')
@@ -262,7 +262,8 @@ test('AC-10b: userInfo 成功但无 tenantId → failed', async () => {
   )
 })
 
-test('AC-11: 成功结果携带账号显示名（accountId / uid / metadata.email），避免 Magpie 显示 API Key', async () => {
+test('AC-11: 账号身份优先稳定脱敏标识，metadata.email 仅在 email 字段存在时写入', async () => {
+  // 仅昵称：accountId 退回昵称，不伪造 metadata.email
   await withFetch(
     [
       ['/v1/models', () => J(200, { data: [{ id: 'm1' }] })],
@@ -272,11 +273,12 @@ test('AC-11: 成功结果携带账号显示名（accountId / uid / metadata.emai
       const r = await hooks.auth.methods.find((m) => m.type === 'api').authorize({ apiKey: KEY, cookie: COOKIE })
       assert.strictEqual(r.accountId, 'Ada')
       assert.strictEqual(r.uid, 't-1')
-      assert.strictEqual(r.metadata.email, 'Ada')
+      assert.ok(!('email' in r.metadata), '昵称不是邮箱，metadata.email 应缺省')
       assert.strictEqual(r.metadata.user, 'Ada')
-      assert.deepStrictEqual(Object.keys(r.metadata).sort(), ['cookie', 'email', 'tenantId', 'user'])
+      assert.deepStrictEqual(Object.keys(r.metadata).sort(), ['cookie', 'tenantId', 'user'])
     },
   )
+  // 仅有 tenantId：沿用 AntDigital-尾6位兜底，不伪造 metadata.email
   await withFetch(
     [
       ['/v1/models', () => J(200, { data: [{ id: 'm1' }] })],
@@ -286,19 +288,62 @@ test('AC-11: 成功结果携带账号显示名（accountId / uid / metadata.emai
       const r = await hooks.auth.methods.find((m) => m.type === 'api').authorize({ apiKey: KEY, cookie: COOKIE })
       assert.strictEqual(r.accountId, 'AntDigital-345678')
       assert.strictEqual(r.uid, '2026000012345678')
-      assert.strictEqual(r.metadata.email, 'AntDigital-345678')
-      assert.deepStrictEqual(Object.keys(r.metadata).sort(), ['cookie', 'email', 'tenantId'])
+      assert.ok(!('email' in r.metadata), 'tenant 兜底不是邮箱，metadata.email 应缺省')
+      assert.deepStrictEqual(Object.keys(r.metadata).sort(), ['cookie', 'tenantId'])
     },
   )
+  // 稳定字段优先于昵称：alipayLogonId 作为脱敏 accountId，但不是 email 字段，不写 metadata.email
   await withFetch(
     [
       ['/v1/models', () => J(200, { data: [{ id: 'm1' }] })],
-      ['/onexapi/common/spi/userInfo', () => J(200, { success: true, data: { tenantId: 't-3', alipayLogonId: 'alice@example.com' } })],
+      ['/onexapi/common/spi/userInfo', () => J(200, { success: true, data: { tenantId: 't-3', nickName: 'Ada', alipayLogonId: 'alice@example.com' } })],
     ],
     async () => {
       const r = await hooks.auth.methods.find((m) => m.type === 'api').authorize({ apiKey: KEY, cookie: COOKIE })
       assert.strictEqual(r.accountId, 'a***@example.com')
+      assert.ok(!('email' in r.metadata), 'alipayLogonId 不是 email 字段，metadata.email 应缺省')
+      assert.strictEqual(r.metadata.user, 'Ada')
+    },
+  )
+  // 邮箱优先于昵称/登录名/手机；metadata.email 与 accountId 同值，metadata.user 保留展示昵称
+  await withFetch(
+    [
+      ['/v1/models', () => J(200, { data: [{ id: 'm1' }] })],
+      [
+        '/onexapi/common/spi/userInfo',
+        () =>
+          J(200, {
+            success: true,
+            data: {
+              tenantId: 't-4',
+              nickName: 'Ada',
+              alipayLogonId: 'bob@example.com',
+              email: 'alice@example.com',
+              mobile: '13800138000',
+            },
+          }),
+      ],
+    ],
+    async () => {
+      const r = await hooks.auth.methods.find((m) => m.type === 'api').authorize({ apiKey: KEY, cookie: COOKIE })
+      assert.strictEqual(r.accountId, 'a***@example.com')
+      assert.strictEqual(r.uid, 't-4')
       assert.strictEqual(r.metadata.email, 'a***@example.com')
+      assert.strictEqual(r.metadata.user, 'Ada')
+      assert.deepStrictEqual(Object.keys(r.metadata).sort(), ['cookie', 'email', 'tenantId', 'user'])
+    },
+  )
+  // 无邮箱时手机优先于昵称，且不写 metadata.email
+  await withFetch(
+    [
+      ['/v1/models', () => J(200, { data: [{ id: 'm1' }] })],
+      ['/onexapi/common/spi/userInfo', () => J(200, { success: true, data: { tenantId: 't-5', nickName: 'Ada', mobile: '13800138000' } })],
+    ],
+    async () => {
+      const r = await hooks.auth.methods.find((m) => m.type === 'api').authorize({ apiKey: KEY, cookie: COOKIE })
+      assert.strictEqual(r.accountId, '138****8000')
+      assert.ok(!('email' in r.metadata), '手机不是邮箱，metadata.email 应缺省')
+      assert.strictEqual(r.metadata.user, 'Ada')
     },
   )
 })
