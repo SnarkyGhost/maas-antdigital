@@ -1,4 +1,4 @@
-// Default-browser-first console sign-in for Maas AntDigital.
+// Default-browser-first console sign-in for 蚂蚁数科 MaaS.
 // Detects the OS default browser first and chooses the matching zero-dependency engine:
 // 1. Chromium-family defaults (Edge, Chrome, Chromium, Brave, Vivaldi, Opera):
 //    Isolated temporary profile + Chrome DevTools Protocol over --remote-debugging-pipe
@@ -1158,7 +1158,7 @@ config.websiteDataStore = $.WKWebsiteDataStore.nonPersistentDataStore;
 const frame = $.NSMakeRect(0, 0, 1080, 760);
 const style = $.NSWindowStyleMaskTitled | $.NSWindowStyleMaskClosable | $.NSWindowStyleMaskMiniaturizable | $.NSWindowStyleMaskResizable;
 const win = $.NSWindow.alloc.initWithContentRectStyleMaskBackingDefer(frame, style, $.NSBackingStoreBuffered, false);
-win.title = 'Maas AntDigital — 登录控制台（登录后将自动关闭）';
+win.title = '蚂蚁数科 MaaS — 登录控制台（登录后将自动关闭）';
 win.delegate = delegate;
 win.center;
 

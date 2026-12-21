@@ -49,7 +49,7 @@ test('AC-30: package.json 元数据', () => {
   assert.strictEqual(pkg.license, 'MIT')
   assert.ok(!pkg.dependencies || Object.keys(pkg.dependencies).length === 0, '不得有运行时依赖')
   assert.ok(!pkg.devDependencies || Object.keys(pkg.devDependencies).length === 0, '不得有构建依赖')
-  assert.strictEqual(pkg.magpie && pkg.magpie.name, 'Maas AntDigital')
+  assert.strictEqual(pkg.magpie && pkg.magpie.name, '蚂蚁数科 MaaS')
   assert.strictEqual(pkg.author, 'SnarkyGhost')
   assert.ok(Array.isArray(pkg.contributors) && pkg.contributors.some((c) => /xiyingruyi/.test(c)))
   assert.strictEqual(pkg.repository && pkg.repository.url, 'git+https://github.com/SnarkyGhost/maas-antdigital.git')
@@ -109,7 +109,7 @@ test('§9.2 _internal 契约完整性', () => {
     'buildUsage',
   ]
   for (const k of names) assert.ok(k in _internal, '_internal 缺少 ' + k)
-  assert.strictEqual(_internal.DISPLAY_NAME, 'Maas AntDigital')
+  assert.strictEqual(_internal.DISPLAY_NAME, '蚂蚁数科 MaaS')
   assert.strictEqual(_internal.NPM, '@ai-sdk/openai-compatible')
   assert.strictEqual(_internal.CHAT_BASE, 'https://maas-api.antdigital.com/v1')
   assert.strictEqual(_internal.CONSOLE_BASE, 'https://maas.antdigital.com')

@@ -1,6 +1,6 @@
 {
   "name": "maas-antdigital",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "description": "OpenCode / Magpie provider plugin for AntDigital MaaS (蚂蚁数科 MaaS): API key + default browser auto cookie sign-in (Chromium CDP, Firefox WebDriver BiDi, macOS native WebKit for Safari) or manual cookie, Token Plan credits, pay-as-you-go balance and the account's chat model list.",
   "author": "SnarkyGhost",
   "contributors": [
@@ -39,7 +39,7 @@
     "test": "node --test"
   },
   "magpie": {
-    "name": "Maas AntDigital",
+    "name": "蚂蚁数科 MaaS",
     "summary": {
       "en": "AntDigital MaaS (maas.antdigital.com): API key + system default browser sign-in, Token Plan credits, pay-as-you-go balance and live chat models.",
       "zh": "蚂蚁数科 AntDigital MaaS（maas.antdigital.com）：API Key + 系统默认浏览器登录控制台，Token Plan Credits、按量余额与自动获取的对话模型。"

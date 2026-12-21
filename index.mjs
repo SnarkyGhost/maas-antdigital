@@ -12,7 +12,7 @@ import {
 } from './browser-login.mjs'
 
 const ID = 'maas-antdigital'
-const DISPLAY_NAME = 'Maas AntDigital'
+const DISPLAY_NAME = '蚂蚁数科 MaaS'
 const NPM = '@ai-sdk/openai-compatible'
 const CHAT_BASE = 'https://maas-api.antdigital.com/v1'
 const CONSOLE_BASE = 'https://maas.antdigital.com'

@@ -69,14 +69,14 @@ const okOverview = {
 test('AC-01 provider id 与显示名', async () => {
   assert.strictEqual(_internal.ID, 'maas-antdigital')
   assert.match(_internal.ID, /^[a-z0-9-]+$/)
-  assert.strictEqual(_internal.DISPLAY_NAME, 'Maas AntDigital')
+  assert.strictEqual(_internal.DISPLAY_NAME, '蚂蚁数科 MaaS')
   assert.strictEqual(hooks.provider.id, 'maas-antdigital')
   assert.strictEqual(hooks.auth.provider, 'maas-antdigital')
   const cfg = {}
   await hooks.config(cfg)
-  assert.strictEqual(cfg.provider['maas-antdigital'].name, 'Maas AntDigital')
+  assert.strictEqual(cfg.provider['maas-antdigital'].name, '蚂蚁数科 MaaS')
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
-  assert.strictEqual(pkg.magpie.name, 'Maas AntDigital')
+  assert.strictEqual(pkg.magpie.name, '蚂蚁数科 MaaS')
 })
 
 test('AC-02 导出面（index.mjs / opencode.mjs）', async () => {
@@ -102,7 +102,7 @@ test('AC-04 config 声明且不覆盖既有配置', async () => {
   const fresh = {}
   await hooks.config(fresh)
   assert.deepStrictEqual(fresh.provider['maas-antdigital'], {
-    name: 'Maas AntDigital', npm: '@ai-sdk/openai-compatible', api: 'https://maas-api.antdigital.com/v1', models: {},
+    name: '蚂蚁数科 MaaS', npm: '@ai-sdk/openai-compatible', api: 'https://maas-api.antdigital.com/v1', models: {},
   })
   const mine = { provider: { 'maas-antdigital': { name: 'UserCustom', models: { m1: {} } }, 'other-prov': { name: 'Other' } } }
   await hooks.config(mine)
@@ -629,7 +629,7 @@ test('AC-28 scrub', () => {
 test('§9.2 _internal 契约完整性', () => {
   const names = ['ID', 'DISPLAY_NAME', 'NPM', 'CHAT_BASE', 'CONSOLE_BASE', 'MODELS_URL', 'DEFAULT_CONTEXT', 'DEFAULT_OUTPUT', 'normalizeApiKey', 'normalizeCookie', 'scrub', 'isExpired', 'findTenantId', 'maskedUserLabel', 'formatMoney', 'isNonChatModel', 'isVisionModel', 'modelFromRow', 'modelsFromList', 'buildUsage']
   for (const k of names) assert.ok(k in _internal, '_internal 缺少 ' + k)
-  assert.strictEqual(_internal.DISPLAY_NAME, 'Maas AntDigital')
+  assert.strictEqual(_internal.DISPLAY_NAME, '蚂蚁数科 MaaS')
   assert.strictEqual(_internal.NPM, '@ai-sdk/openai-compatible')
   assert.strictEqual(_internal.CHAT_BASE, 'https://maas-api.antdigital.com/v1')
   assert.strictEqual(_internal.CONSOLE_BASE, 'https://maas.antdigital.com')
@@ -683,7 +683,7 @@ test('AC-30 交付物元数据（package.json / LICENSE / README）', () => {
   assert.ok(Array.isArray(pkg.contributors) && pkg.contributors.some((c) => /xiyingruyi/.test(c)), 'contributors 应保留修补者 xiyingruyi 署名')
   assert.ok(!pkg.dependencies || Object.keys(pkg.dependencies).length === 0, '不得有运行时依赖')
   assert.ok(!pkg.devDependencies || Object.keys(pkg.devDependencies).length === 0, '不得有构建依赖')
-  assert.strictEqual(pkg.magpie && pkg.magpie.name, 'Maas AntDigital')
+  assert.strictEqual(pkg.magpie && pkg.magpie.name, '蚂蚁数科 MaaS')
   const lic = readFileSync(join(ROOT, 'LICENSE'), 'utf8')
   assert.ok(/MIT License/.test(lic), 'LICENSE 应为标准 MIT')
   assert.ok(/Permission is hereby granted, free of charge/.test(lic))
