@@ -1,9 +1,11 @@
 // Default-browser-first console sign-in for Maas AntDigital.
 // Detects the OS default browser first and chooses the matching zero-dependency engine:
 // 1. Chromium-family defaults (Edge, Chrome, Chromium, Brave, Vivaldi, Opera):
-//    Isolated temporary profile + Chrome DevTools Protocol (Storage.getCookies).
+//    Isolated temporary profile + Chrome DevTools Protocol over --remote-debugging-pipe
+//    (stdio fd 3/4; no loopback TCP debugging port).
 // 2. Firefox-family defaults (Firefox, Zen, LibreWolf, Waterfox):
-//    Isolated temporary profile + W3C WebDriver BiDi (storage.getCookies).
+//    Isolated temporary profile + W3C WebDriver BiDi (storage.getCookies) over Firefox
+//    Remote Agent's loopback WebSocket (the only transport Firefox BiDi offers).
 // 3. macOS Safari / Safari Technology Preview (and WebKit-native macOS browsers):
 //    Native macOS WKWebView non-persistent window (same WebKit engine as Safari)
 //    via built-in /usr/bin/osascript (JXA) + WKHTTPCookieStore.getAllCookies.
@@ -13,21 +15,22 @@
 // No password is read or stored; no daily browser profile is accessed; no machine-specific paths.
 
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir, platform, tmpdir } from 'node:os'
-import { basename, join, parse as parsePath, posix, win32 } from 'node:path'
+import { join, parse as parsePath, posix, win32 } from 'node:path'
 
 export const LOGIN_PAGE_URL = 'https://maas.antdigital.com/console/apiKey'
 export const DEFAULT_LOGIN_TIMEOUT_MS = 300000
 const POLL_MS = 900
 const COOKIE_SCOPE = 'antdigital.com'
+const PROFILE_PREFIXES = ['maas-antdigital-login-', 'maas-antdigital-ff-login-']
 const DETECT_TIMEOUT_MS = 3000
 const OSASCRIPT_BIN = '/usr/bin/osascript'
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-// macOS bundle IDs supporting isolated Chromium CDP (--user-data-dir + --remote-debugging-port).
+// macOS bundle IDs supporting isolated Chromium CDP (--user-data-dir + --remote-debugging-pipe).
 const MAC_CDP_BROWSERS = {
   'com.microsoft.edgemac': { name: 'Microsoft Edge', app: 'Microsoft Edge.app', bin: 'Microsoft Edge' },
   'com.microsoft.edgemac.beta': { name: 'Microsoft Edge Beta', app: 'Microsoft Edge Beta.app', bin: 'Microsoft Edge Beta' },
@@ -47,7 +50,7 @@ const MAC_CDP_BROWSERS = {
   'com.citrolabs.ego.lite': { name: 'ego lite', app: 'ego lite.app', bin: 'ego lite' },
 }
 
-// macOS bundle IDs supporting isolated Firefox WebDriver BiDi (-profile + --remote-debugging-port).
+// macOS bundle IDs supporting isolated Firefox WebDriver BiDi (isolated profile + Remote Agent port).
 const MAC_BIDI_BROWSERS = {
   'org.mozilla.firefox': { name: 'Firefox', app: 'Firefox.app', bin: 'firefox' },
   'org.mozilla.firefoxdeveloperedition': { name: 'Firefox Developer Edition', app: 'Firefox Developer Edition.app', bin: 'firefox' },
@@ -677,24 +680,6 @@ function findFreePort() {
   })
 }
 
-async function waitDebugger(port, deadline, isExited) {
-  while (Date.now() < deadline) {
-    if (isExited && isExited()) {
-      throw new Error('浏览器窗口被关闭了。 · The browser window was closed.')
-    }
-    try {
-      const res = await fetch('http://127.0.0.1:' + port + '/json/version', {
-        signal: AbortSignal.timeout(1200),
-      })
-      if (res.ok) return await res.json()
-    } catch {
-      /* browser still starting */
-    }
-    await sleep(300)
-  }
-  throw new Error('浏览器没有把调试端口开起来。 · The browser did not open its debugging port.')
-}
-
 async function wsJsonRpcConnect(wsUrl, deadline) {
   if (typeof WebSocket !== 'function') {
     throw new Error(
@@ -776,6 +761,150 @@ async function wsJsonRpcConnect(wsUrl, deadline) {
   }
 }
 
+/**
+ * Connect to Chromium CDP over --remote-debugging-pipe (fd 3 = commands, fd 4 = replies),
+ * framed as JSON followed by a NUL byte. No loopback TCP listener is opened.
+ */
+export function pipeJsonRpcConnect(child, _deadline) {
+  const input = child && Array.isArray(child.stdio) ? child.stdio[4] : null
+  const output = child && Array.isArray(child.stdio) ? child.stdio[3] : null
+  if (!input || !output) {
+    throw new Error(
+      '当前运行时无法建立浏览器 CDP pipe（需要可用的 stdio fd 3/4）。 · Could not open the browser CDP pipe channels (stdio fd 3/4).',
+    )
+  }
+  let nextId = 0
+  const pending = new Map()
+  let closed = false
+  let buffer = Buffer.alloc(0)
+  const rejectPending = (message) => {
+    for (const slot of pending.values()) slot.reject(new Error(message))
+    pending.clear()
+  }
+  const closeWith = (message) => {
+    if (closed) return
+    closed = true
+    rejectPending(message)
+  }
+  const consumeFrame = (raw) => {
+    let msg
+    try {
+      msg = JSON.parse(raw)
+    } catch {
+      return
+    }
+    if (!msg || msg.id === undefined) return
+    const slot = pending.get(msg.id)
+    if (!slot) return
+    pending.delete(msg.id)
+    if (msg.error || msg.type === 'error') {
+      const errText =
+        typeof msg.message === 'string'
+          ? msg.message
+          : msg.error && typeof msg.error.message === 'string'
+            ? msg.error.message
+            : String(msg.error || 'browser debugger error')
+      slot.reject(new Error(errText))
+    } else {
+      slot.resolve(msg.result)
+    }
+  }
+  input.on('data', (chunk) => {
+    buffer = Buffer.concat([buffer, Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8')])
+    let end
+    while ((end = buffer.indexOf(0)) !== -1) {
+      const raw = buffer.subarray(0, end).toString('utf8')
+      buffer = buffer.subarray(end + 1)
+      if (raw) consumeFrame(raw)
+    }
+  })
+  input.on('error', () => closeWith('browser debugger closed'))
+  input.on('close', () => closeWith('browser debugger closed'))
+  input.on('end', () => closeWith('browser debugger closed'))
+  if (typeof child.once === 'function') {
+    child.once('exit', () => closeWith('browser debugger closed'))
+    child.once('error', () => closeWith('browser debugger closed'))
+  }
+  return {
+    send(method, params = {}) {
+      if (closed) return Promise.reject(new Error('browser debugger closed'))
+      const mid = ++nextId
+      return new Promise((resolve, reject) => {
+        pending.set(mid, { resolve, reject })
+        try {
+          output.write(JSON.stringify({ id: mid, method, params }) + '\0')
+        } catch (e) {
+          pending.delete(mid)
+          reject(e)
+        }
+      })
+    },
+    close() {
+      closeWith('browser debugger closed')
+      try {
+        output.end()
+      } catch {
+        /* ignore */
+      }
+      try {
+        input.destroy()
+      } catch {
+        /* ignore */
+      }
+    },
+  }
+}
+
+/**
+ * Pure argument builder for Chromium CDP sessions:
+ * isolated temp profile + --remote-debugging-pipe (no TCP debugging port).
+ */
+export function buildChromiumCdpArgs({ exe, profileDir, headless = false, os = platform() } = {}) {
+  const exeBase = String(exe || '').split(/[\\/]+/).pop() || ''
+  const args = [
+    '--user-data-dir=' + profileDir,
+    '--remote-debugging-pipe',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-background-networking',
+    '--disable-sync',
+  ]
+  if (os === 'darwin') args.push('--use-mock-keychain')
+  if (/^(?:msedge|microsoft[- ]edge)(?:\.exe)?$/i.test(exeBase)) {
+    args.push('--edge-skip-compat-layer-relaunch')
+  }
+  if (headless) args.push('--headless=new')
+  args.push(LOGIN_PAGE_URL)
+  return args
+}
+
+/**
+ * Track whether the browser still has an open window after the session was established.
+ * `observe(count)` returns true after `requiredMisses` consecutive zero-count polls
+ * (with an optional startup grace period before the first observed window).
+ */
+export function makeWindowCloseTracker({ graceMs = 0, startedAt = Date.now(), requiredMisses = 2 } = {}) {
+  let saw = false
+  let misses = 0
+  const created = Number.isFinite(startedAt) ? startedAt : Date.now()
+  return {
+    markSeen() {
+      saw = true
+      misses = 0
+    },
+    observe(count, now = Date.now()) {
+      if (count > 0) {
+        saw = true
+        misses = 0
+        return false
+      }
+      if (!saw && graceMs > 0 && now - created < graceMs) return false
+      misses += 1
+      return misses >= requiredMisses
+    },
+  }
+}
+
 async function waitBiDiConnect(port, deadline, isExited) {
   const wsUrl = 'ws://127.0.0.1:' + port + '/session'
   while (Date.now() < deadline) {
@@ -798,16 +927,118 @@ async function waitBiDiConnect(port, deadline, isExited) {
   throw new Error('Firefox 未能开启 WebDriver BiDi 调试端口（需 Firefox 124+）。 · Firefox did not open its WebDriver BiDi debugging port (requires Firefox 124+).')
 }
 
+export async function cleanupProfileDir(profileDir, { rm, exists = existsSync, delay = sleep, attempts = 12 } = {}) {
+  if (!profileDir) return true
+  const remove =
+    typeof rm === 'function'
+      ? rm
+      : (p) => rmSync(p, { recursive: true, force: true, maxRetries: 2, retryDelay: 100 })
+  for (let i = 0; i < attempts; i++) {
+    try {
+      remove(profileDir)
+    } catch {
+      /* retry and verify below */
+    }
+    let gone = false
+    try {
+      gone = !exists(profileDir)
+    } catch {
+      gone = false
+    }
+    if (gone) return true
+    if (i < attempts - 1) await delay(Math.min(250, 100 * (i + 1)))
+  }
+  return false
+}
+
+export function killChildProcessTree(child, { os = platform(), spawnFn = spawn, timeoutMs = 5000 } = {}) {
+  if (!child) return Promise.resolve()
+  const fallback = () => {
+    try {
+      child.kill()
+    } catch {
+      /* ignore */
+    }
+  }
+  if (os !== 'win32' || !child.pid) {
+    fallback()
+    return Promise.resolve()
+  }
+  return new Promise((resolve) => {
+    let done = false
+    let timer = null
+    const finish = () => {
+      if (done) return
+      done = true
+      if (timer) clearTimeout(timer)
+      resolve()
+    }
+    let killer = null
+    try {
+      killer = spawnFn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+    } catch {
+      fallback()
+      finish()
+      return
+    }
+    if (!killer || typeof killer.once !== 'function') {
+      fallback()
+      finish()
+      return
+    }
+    timer = setTimeout(() => {
+      fallback()
+      finish()
+    }, timeoutMs)
+    killer.once('error', () => {
+      fallback()
+      finish()
+    })
+    killer.once('exit', (code) => {
+      if (code !== 0) fallback()
+      finish()
+    })
+  })
+}
+
+export async function sweepStaleProfiles({
+  dir = tmpdir(),
+  prefixes = PROFILE_PREFIXES,
+  maxAgeMs = 60 * 60 * 1000,
+  now = Date.now(),
+  readdir = readdirSync,
+  lstat = lstatSync,
+  cleanup = cleanupProfileDir,
+} = {}) {
+  let entries = []
+  try {
+    entries = readdir(dir)
+  } catch {
+    return 0
+  }
+  let cleaned = 0
+  for (const name of Array.isArray(entries) ? entries : []) {
+    if (typeof name !== 'string' || !prefixes.some((prefix) => name.startsWith(prefix))) continue
+    const full = join(dir, name)
+    try {
+      const st = lstat(full)
+      if (!st) continue
+      if (typeof st.isSymbolicLink === 'function' && st.isSymbolicLink()) continue
+      if (typeof st.isDirectory !== 'function' || !st.isDirectory()) continue
+      const mtime = Number(st.mtimeMs)
+      if (!Number.isFinite(mtime) || now - mtime < maxAgeMs) continue
+      const ok = await cleanup(full)
+      if (ok !== false) cleaned += 1
+    } catch {
+      /* ignore individual entries */
+    }
+  }
+  return cleaned
+}
+
 function makeProfileCleanup(profileDir) {
   return async () => {
-    for (let i = 0; i < 6; i++) {
-      try {
-        rmSync(profileDir, { recursive: true, force: true, maxRetries: 2, retryDelay: 100 })
-        break
-      } catch {
-        await sleep(200)
-      }
-    }
+    await cleanupProfileDir(profileDir)
   }
 }
 
@@ -845,11 +1076,7 @@ function makeChildCloser(childRef, isExitedRef, rpcRef, closeMethod, cleanup) {
     if (!isExitedRef() && child) {
       const graceful = await waitExit(1200)
       if (!graceful && !isExitedRef()) {
-        try {
-          child.kill()
-        } catch {
-          /* ignore */
-        }
+        await killChildProcessTree(child)
         await waitExit(800)
       }
     }
@@ -1068,6 +1295,7 @@ export async function openFirefoxBiDiSession({
   log,
 } = {}) {
   const exe = browserPath || findBrowser()
+  await sweepStaleProfiles().catch(() => {})
   const port = await findFreePort()
   const profileDir = mkdtempSync(join(tmpdir(), 'maas-antdigital-ff-login-'))
   const args = ['--no-remote', '-profile', profileDir, '--remote-debugging-port', String(port)]
@@ -1077,6 +1305,7 @@ export async function openFirefoxBiDiSession({
   let child = null
   let exited = false
   let rpc = null
+  let windowTracker = null
   const deadline = Date.now() + timeoutMs
   const close = makeChildCloser(() => child, () => exited, () => rpc, 'browser.close', makeProfileCleanup(profileDir))
 
@@ -1095,6 +1324,7 @@ export async function openFirefoxBiDiSession({
     }
     if (typeof log === 'function') log('正在打开 Firefox 系默认浏览器窗口… 请在窗口中登录 maas.antdigital.com 控制台。')
     rpc = await waitBiDiConnect(port, deadline, () => exited)
+    windowTracker = makeWindowCloseTracker({ graceMs: 8000, startedAt: Date.now(), requiredMisses: 2 })
     return {
       child,
       engine: 'bidi',
@@ -1107,6 +1337,18 @@ export async function openFirefoxBiDiSession({
       },
       close,
       isClosed: () => exited,
+      isWindowClosed: async () => {
+        if (exited) return true
+        if (!rpc || !windowTracker) return false
+        let tree
+        try {
+          tree = await rpc.send('browsingContext.getTree', {})
+        } catch {
+          return false
+        }
+        const contexts = Array.isArray(tree && tree.contexts) ? tree.contexts : []
+        return windowTracker.observe(contexts.length)
+      },
     }
   } catch (e) {
     await close()
@@ -1134,34 +1376,19 @@ export async function openBrowserSession({
   }
 
   const exe = browserPath || findBrowser()
-  const port = await findFreePort()
+  await sweepStaleProfiles().catch(() => {})
   const profileDir = mkdtempSync(join(tmpdir(), 'maas-antdigital-login-'))
-  const os = platform()
-  const exeBase = basename(exe)
-  const args = [
-    '--user-data-dir=' + profileDir,
-    '--remote-debugging-port=' + String(port),
-    '--remote-debugging-address=127.0.0.1',
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--disable-background-networking',
-    '--disable-sync',
-  ]
-  if (os === 'darwin') args.push('--use-mock-keychain')
-  if (/^(?:msedge|microsoft[- ]edge)(?:\.exe)?$/i.test(exeBase)) {
-    args.push('--edge-skip-compat-layer-relaunch')
-  }
-  if (headless) args.push('--headless=new')
-  args.push(LOGIN_PAGE_URL)
-
+  const args = buildChromiumCdpArgs({ exe, profileDir, headless })
   let child = null
   let exited = false
   let cdp = null
+  let targetsObserved = false
   const deadline = Date.now() + timeoutMs
+  const windowTracker = makeWindowCloseTracker({ requiredMisses: 2 })
   const close = makeChildCloser(() => child, () => exited, () => cdp, 'Browser.close', makeProfileCleanup(profileDir))
 
   try {
-    child = spawn(exe, args, { stdio: 'ignore' })
+    child = spawn(exe, args, { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] })
     child.once('exit', () => {
       exited = true
     })
@@ -1174,19 +1401,30 @@ export async function openBrowserSession({
       throw e
     }
     if (typeof log === 'function') log('正在打开默认浏览器窗口… 请在窗口中登录 maas.antdigital.com 控制台。')
-    const version = await waitDebugger(port, deadline, () => exited)
-    cdp = await wsJsonRpcConnect(version.webSocketDebuggerUrl, deadline)
-    // Some Chromium forks (e.g. ego lite) open the CDP port on a fresh --user-data-dir
+    cdp = pipeJsonRpcConnect(child, deadline)
+    const ready = await Promise.race([
+      cdp.send('Browser.getVersion').then(() => true),
+      sleep(Math.max(1000, Math.min(10000, deadline - Date.now()))).then(() => false),
+    ])
+    if (!ready) {
+      const e = new Error('浏览器没有通过 CDP pipe 就绪。 · The browser did not become ready over the CDP pipe.')
+      e.timeout = true
+      throw e
+    }
+    // Some Chromium forks (e.g. ego lite) open the CDP pipe on a fresh --user-data-dir
     // without creating an initial page target for the CLI URL argument; open one via CDP.
     try {
       await sleep(500)
       const targets = await cdp.send('Target.getTargets')
+      targetsObserved = true
+      windowTracker.markSeen()
       const pages = Array.isArray(targets && targets.targetInfos)
         ? targets.targetInfos.filter((t) => t && t.type === 'page')
         : []
       const hasLoginTab = pages.some((t) => /antdigital\.com|alipay\.com/i.test(String(t.url || '')))
       if (pages.length === 0 || (!hasLoginTab && pages.every((t) => !t.url || /^(about:blank|chrome:\/\/newtab)/i.test(t.url)))) {
         await cdp.send('Target.createTarget', { url: LOGIN_PAGE_URL })
+        windowTracker.markSeen()
       }
     } catch {
       /* ignore target check failures */
@@ -1197,13 +1435,30 @@ export async function openBrowserSession({
       engine: 'cdp',
       profileDir,
       exe,
-      port,
       getCookies: async () => {
         const out = await cdp.send('Storage.getCookies')
         return out && Array.isArray(out.cookies) ? out.cookies : []
       },
       close,
       isClosed: () => exited,
+      isWindowClosed: async () => {
+        if (exited) return true
+        let targets
+        try {
+          targets = await cdp.send('Target.getTargets')
+        } catch {
+          return false
+        }
+        if (!targetsObserved) {
+          targetsObserved = true
+          windowTracker.markSeen()
+          return false
+        }
+        const pages = Array.isArray(targets && targets.targetInfos)
+          ? targets.targetInfos.filter((t) => t && t.type === 'page')
+          : []
+        return windowTracker.observe(pages.length)
+      },
     }
   } catch (e) {
     await close()
@@ -1231,6 +1486,11 @@ export async function signInWithBrowser({
   const deadline = Date.now() + timeoutMs
   const session = await (openSession || openBrowserSession)({ browserPath, engine, headless, timeoutMs, signal, log })
   let last = ''
+  const windowClosedError = () => {
+    const e = new Error('浏览器窗口被关闭了。 · The browser window was closed.')
+    e.cancelled = true
+    return e
+  }
   try {
     while (Date.now() < deadline) {
       if (signal && signal.aborted) {
@@ -1238,10 +1498,15 @@ export async function signInWithBrowser({
         e.cancelled = true
         throw e
       }
-      if (session.isClosed && session.isClosed()) {
-        const e = new Error('浏览器窗口被关闭了。 · The browser window was closed.')
-        e.cancelled = true
-        throw e
+      if (session.isClosed && session.isClosed()) throw windowClosedError()
+      if (typeof session.isWindowClosed === 'function') {
+        let closed = false
+        try {
+          closed = await session.isWindowClosed()
+        } catch {
+          closed = false
+        }
+        if (closed) throw windowClosedError()
       }
       let cookies = null
       try {
